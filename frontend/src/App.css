@@ -1,0 +1,340 @@
+/* ============================================================
+   SPOVIO — composants
+   ============================================================ */
+
+/* ---------- barre de marque ---------- */
+.barre {
+  position: sticky; top: 0; z-index: 20;
+  background: color-mix(in srgb, var(--encre-haut) 92%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--trait);
+}
+.barre-in {
+  max-width: var(--colonne); margin: 0 auto; padding: 11px 24px;
+  display: flex; align-items: center; gap: 14px;
+}
+.marque { display: flex; align-items: center; gap: 11px; }
+.marque img { height: 34px; width: auto; display: block; }
+.mot {
+  font-stretch: 88%; font-weight: 600; font-size: 19px;
+  letter-spacing: .42em; text-indent: .42em;   /* lettrage espacé du logo */
+  color: var(--craie);
+}
+.barre-sep { width: 1px; height: 26px; background: var(--trait); }
+.barre-titre { color: var(--brume); font-size: 14.5px; }
+.espace { margin-left: auto; }
+
+/* filet des 8 étapes : la colonne vertébrale visuelle du produit */
+.filet { display: grid; grid-template-columns: repeat(8, 1fr); height: 3px; }
+.filet span { display: block; }
+.filet-marque { height: 2px; background: var(--degrade); }
+
+/* ---------- gabarit ---------- */
+.corps { max-width: var(--colonne); margin: 0 auto; padding: 0 24px 72px; }
+.bloc { padding: 34px 0; border-top: 1px solid var(--trait); }
+.bloc:first-of-type { border-top: 0; }
+.bloc-tete { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.bloc-tete p { color: var(--brume); font-size: 14.5px; }
+
+.panneau { background: var(--panneau); border: 1px solid var(--trait); border-radius: var(--r); padding: 20px 22px; }
+.note { color: var(--brume); font-size: 13.5px; line-height: 1.5; max-width: 72ch; }
+.alerte-txt { color: var(--alerte); }
+
+/* ---------- accueil ---------- */
+.hero { display: flex; align-items: center; gap: 44px; padding: 52px 0 40px; }
+.hero img { width: 186px; height: auto; flex: none; }
+.hero-txt { max-width: 62ch; }
+.hero-txt h1 { margin-bottom: 14px; }
+.hero-txt p { color: var(--brume); font-size: 17px; }
+@media (max-width: 860px) {
+  .hero { flex-direction: column; align-items: flex-start; gap: 24px; padding: 32px 0 28px; }
+  .hero img { width: 132px; }
+}
+
+/* ---------- formulaire ---------- */
+.champs { display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 22px; }
+.champ { display: flex; flex-direction: column; gap: 7px; }
+.champ > span { font-size: 13.5px; color: var(--brume); }
+.champ input[type='text'] { width: 300px; max-width: 100%; }
+
+.vues { display: flex; flex-direction: column; gap: 16px; }
+.vue-ligne {
+  border: 1px solid var(--trait); border-radius: var(--r);
+  padding: 14px 16px; background: #091c29;
+}
+.vue-haut { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.apercu { margin: 14px 0 0; display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.apercu video { width: 340px; max-width: 100%; border-radius: var(--r); background: #000; display: block; }
+.apercu figcaption { color: var(--brume); font-size: 13.5px; }
+.apercu figcaption b { color: var(--craie); font-weight: 550; display: block; }
+
+/* coupe manuelle : bornes prises sur l'image affichée */
+.coupe { display: flex; flex-direction: column; gap: 8px; max-width: 34ch; }
+.coupe .note { font-size: 13px; }
+.coupe .note b { color: var(--craie); font-weight: 600; }
+.coupe-ligne { display: flex; align-items: center; gap: 8px; }
+.coupe-ligne button { flex: none; min-width: 94px; justify-content: center; }
+.coupe-ligne input[type='number'] { width: 86px; }
+.coupe .unite { color: var(--brume); font-size: 13.5px; }
+
+/* services repérés dans une vidéo qui en contient plusieurs */
+.services { border-top: 1px solid var(--trait); margin-top: 10px; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.liste-services { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.liste-services li { display: flex; align-items: center; gap: 8px; }
+.liste-services label { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; }
+.liste-services .note { font-size: 13px; }
+
+.actions { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin-top: 22px; }
+.actions label { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--brume); }
+
+/* ---------- vérification de deux vues ---------- */
+.verif { border-top: 1px solid var(--trait); margin-top: 18px; padding-top: 14px;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.verdict { max-width: 80ch; border-left: 3px solid var(--muet); padding-left: 10px; }
+.verdict.meme { border-left-color: var(--ok); }
+.verdict.meme b { color: var(--ok); }
+.verdict.different, .verdict.noms_differents { border-left-color: var(--alerte); }
+.verdict.different b, .verdict.noms_differents b { color: var(--alerte); }
+.verdict.doute, .verdict.indecidable { border-left-color: var(--veille); }
+.verdict.doute b, .verdict.indecidable b { color: var(--veille); }
+
+/* ---------- progression ---------- */
+.tache { padding: 16px 0; border-top: 1px solid var(--trait); }
+.tache:first-child { border-top: 0; padding-top: 0; }
+.tache-tete { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.tache-tete b { font-weight: 600; }
+.tache-tete span { color: var(--brume); font-size: 14px; }
+.jauge { height: 6px; border-radius: 99px; background: #0a2231; overflow: hidden; margin-top: 10px; }
+.jauge div { height: 100%; background: var(--degrade); transition: width .5s ease; }
+
+/* ---------- séances (historique) ---------- */
+/* 360 px : la ligne « vues — taille du joueur » et les trois actions tiennent sans se casser */
+.seances { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+.seance {
+  display: flex; gap: 14px; align-items: flex-start;
+  background: var(--panneau); border: 1px solid var(--trait); border-radius: var(--r); padding: 13px;
+}
+.seance:hover { border-color: var(--trait-fort); }
+.seance img, .seance .vide {
+  width: 86px; height: 86px; flex: none; border-radius: 4px; object-fit: cover; background: #06121a;
+  border: 1px solid var(--trait);
+}
+.seance .vide { display: grid; place-items: center; color: var(--muet); font-size: 12px; }
+.seance-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.seance-txt b { font-weight: 600; }
+.seance-txt .quand { color: var(--brume); font-size: 13.5px; }
+.seance-txt .vues-liste { color: var(--brume); font-size: 13px; }
+.seance-boutons { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+/* la suppression est poussée à droite : sur une ligne quand tout tient, seule et alignée
+   à droite quand la carte est étroite — dans les deux cas c'est voulu, pas cassé */
+.seance-boutons .nu { margin-left: auto; }
+
+/* pastille « comparer » : un choix, pas une case à cocher du système */
+.pastille-choix {
+  background: none; border: 1px solid var(--trait-fort); color: var(--brume);
+  border-radius: 99px; padding: 4px 11px; font-size: 12.5px; font-weight: 400; white-space: nowrap;
+}
+.pastille-choix:hover { color: var(--craie); border-color: var(--cyan); filter: none; }
+.pastille-choix.prise {
+  background: color-mix(in srgb, var(--cyan) 16%, transparent);
+  border-color: var(--cyan); color: var(--menthe); font-weight: 550;
+}
+.seance.prise { border-color: var(--cyan); box-shadow: inset 3px 0 0 var(--cyan); }
+
+.etat { font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--trait-fort); color: var(--brume); }
+.etat.fini { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.etat.cours { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 45%, transparent); }
+.etat.rate { color: var(--alerte); border-color: color-mix(in srgb, var(--alerte) 45%, transparent); }
+
+/* ---------- en-tête de séance ---------- */
+.seance-tete { padding: 30px 0 22px; }
+.seance-tete h1 { font-size: 34px; }
+.meta { display: flex; flex-wrap: wrap; gap: 0; margin-top: 16px; border: 1px solid var(--trait); border-radius: var(--r); overflow: hidden; }
+.meta div { padding: 10px 16px; border-right: 1px solid var(--trait); flex: 1 1 auto; }
+.meta div:last-child { border-right: 0; }
+.meta dt { color: var(--brume); font-size: 12.5px; margin-bottom: 2px; }
+.meta dd { margin: 0; font-size: 15px; font-weight: 550; }
+
+/* ---------- avertissement sur la qualité de la mesure ---------- */
+.avertissement {
+  border: 1px solid color-mix(in srgb, var(--veille) 45%, transparent);
+  border-left: 3px solid var(--veille);
+  border-radius: var(--r); background: color-mix(in srgb, var(--veille) 7%, var(--panneau));
+  padding: 14px 18px; margin: 22px 0 0;
+}
+.avertissement > b { color: var(--veille); font-weight: 600; }
+.avertissement ul { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.avertissement li { font-size: 14.5px; line-height: 1.45; }
+.avertissement li b { color: var(--craie); }
+
+/* ---------- navigateur des 8 étapes ---------- */
+.etapes-nav { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 18px 0; }
+.etapes-nav button {
+  --c: var(--cyan);
+  flex-direction: column; align-items: flex-start; gap: 2px;
+  background: var(--panneau); color: var(--brume);
+  border: 1px solid var(--trait); border-top: 3px solid color-mix(in srgb, var(--c) 55%, transparent);
+  border-radius: 0 0 var(--r) var(--r);
+  padding: 9px 10px 10px; text-align: left; min-width: 0;
+}
+.etapes-nav button:hover { background: var(--panneau-haut); border-top-color: var(--c); filter: none; }
+.etapes-nav button.actif { background: var(--panneau-haut); border-top-color: var(--c); color: var(--craie); }
+.etapes-nav .n { font-size: 19px; font-weight: 600; font-stretch: 84%; line-height: 1.1; color: var(--c); }
+.etapes-nav .nom { font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .etapes-nav { grid-template-columns: repeat(4, 1fr); }
+  .etapes-nav .nom { display: none; }
+}
+
+/* ---------- vidéos ---------- */
+video { width: 100%; border-radius: var(--r); background: #000; display: block; }
+/* la vidéo garde sa taille d'origine : pas d'agrandissement flou d'une petite source */
+.lecteur { border: 1px solid var(--trait); border-radius: var(--r); overflow: hidden; background: #000; display: grid; place-items: center; }
+.lecteur video { width: auto; max-width: 100%; max-height: 72vh; border-radius: 0; }
+.reglages { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; margin: 16px 0 10px; }
+.reglages label { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--brume); }
+.liens { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+
+/* ---------- les 8 étapes en vignettes ---------- */
+/* 3 vignettes par ligne à 1120 px : les images (360 px) restent nettes, sans agrandissement */
+.grille-etapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+/* avec plusieurs services à comparer, le tableau d'angles a besoin de largeur */
+.grille-etapes.compare { grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); }
+.etape-carte { border: 1px solid var(--trait); border-radius: var(--r); padding: 14px 15px; background: var(--panneau); }
+.etape-tete { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.pastille {
+  width: 26px; height: 26px; flex: none; border-radius: 50%;
+  display: grid; place-items: center; color: #04131c; font-weight: 700; font-size: 13.5px;
+}
+.etape-tete b { font-weight: 600; }
+.etape-tete .t { margin-left: auto; color: var(--brume); font-size: 13px; }
+.imgs { display: flex; gap: 8px; }
+.imgs figure { margin: 0; flex: 1; min-width: 0; }
+.imgs img { width: 100%; border-radius: 4px; display: block; border: 1px solid var(--trait); }
+.imgs figcaption { font-size: 12px; color: var(--brume); text-align: center; margin-top: 4px; }
+
+/* ---------- angles comparés d'un service à l'autre ---------- */
+.comparatif { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+.comparatif th, .comparatif td { padding: 5px 7px; border-top: 1px solid var(--trait); text-align: right; }
+.comparatif thead th, .comparatif thead td { border-top: 0; padding-bottom: 7px; color: var(--brume); font-weight: 550; font-size: 12px; }
+.comparatif tbody th { text-align: left; font-weight: 400; color: var(--brume); line-height: 1.25; }
+.comparatif .ref { color: var(--muet); font-size: 11.5px; white-space: nowrap; }
+.comparatif .val { font-size: 16px; font-weight: 600; font-stretch: 84%; color: var(--craie); white-space: nowrap; }
+.comparatif .val[data-st='ok'] { color: var(--ok); }
+.comparatif .val[data-st='attention'] { color: var(--veille); }
+.comparatif .val[data-st='erreur'] { color: var(--alerte); }
+.comparatif .val[data-fiable='non'] { color: var(--muet); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+
+/* mesures issues du poignet, quand le bras frappeur est mal suivi */
+.synthese[data-fiable='non'] div[data-poignet] dd { color: var(--muet); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.synthese[data-fiable='non'] div[data-poignet] dt { opacity: .7; }
+
+/* ---------- une vidéo par service ---------- */
+.grille-videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.grille-videos figure { margin: 0; border: 1px solid var(--trait); border-radius: var(--r); overflow: hidden; background: var(--panneau); }
+.grille-videos video { width: 100%; max-height: 62vh; border-radius: 0; }
+.grille-videos figcaption { padding: 9px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.grille-videos figcaption b { font-weight: 600; font-size: 14.5px; }
+.grille-videos figcaption span { color: var(--brume); }
+.grille-videos figcaption a { font-size: 13px; margin-top: 3px; }
+
+/* ---------- mesures d'angles ---------- */
+.tuiles { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 12px; }
+.tuile {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  border: 1px solid var(--trait); border-left: 3px solid var(--s, var(--muet));
+  border-radius: 4px; padding: 7px 11px; background: #091c29;
+}
+.tuile .tl { font-size: 12.5px; color: var(--brume); line-height: 1.25; }
+.tuile .tl small { display: block; color: var(--muet); font-size: 11.5px; }
+.tuile .tv { font-size: 21px; font-weight: 600; font-stretch: 84%; color: var(--craie); }
+.tuile[data-st='ok'] .tv { color: var(--ok); }
+.tuile[data-st='attention'] .tv { color: var(--veille); }
+.tuile[data-st='erreur'] .tv { color: var(--alerte); }
+/* valeur non fiable : barrée et grisée, jamais jugée */
+.tuile[data-fiable='non'] { border-left-color: var(--muet); opacity: .72; }
+.tuile[data-fiable='non'] .tv { color: var(--muet); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.tuile[data-fiable='non'] .tl small { color: var(--veille); }
+
+/* ---------- commentaires ---------- */
+.coms { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 11px; }
+.coms li { display: flex; gap: 10px; align-items: flex-start; }
+.coms i { width: 9px; height: 9px; border-radius: 50%; flex: none; margin-top: 7px; background: var(--s); }
+.coms b { font-weight: 550; font-size: 14.5px; }
+.coms small { color: var(--s); font-size: 13px; }
+.coms li[data-st='na'] b { color: var(--brume); font-weight: 400; }
+
+/* ---------- détail de l'étape active ---------- */
+.detail { border: 1px solid var(--trait); border-left: 3px solid var(--c, var(--cyan)); border-radius: var(--r); padding: 18px 20px; margin-top: 4px; background: var(--panneau); }
+.detail-tete { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.detail-tete h3 { color: var(--c); }
+.detail-tete span { color: var(--brume); font-size: 13.5px; }
+.mesure-ligne { color: var(--brume); font-size: 14.5px; margin: 10px 0 16px; }
+.mesure-ligne b { color: var(--craie); font-weight: 600; }
+.deux { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.deux h4 { color: var(--brume); margin-bottom: 10px; font-weight: 550; }
+
+/* ---------- synthèse chiffrée ---------- */
+.synthese { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--trait); border: 1px solid var(--trait); border-radius: var(--r); overflow: hidden; margin: 20px 0 0; }
+.synthese div { background: var(--panneau); padding: 14px 16px; }
+.synthese dt { color: var(--brume); font-size: 12.5px; }
+.synthese dd { margin: 4px 0 0; font-size: 28px; font-weight: 600; font-stretch: 84%; line-height: 1; }
+.synthese dd small { font-size: 14px; font-weight: 400; color: var(--brume); margin-left: 3px; }
+
+/* ---------- onglets de vues ---------- */
+.onglets { display: flex; gap: 8px; margin-bottom: 14px; }
+
+/* ---------- pied ---------- */
+.pied {
+  border-top: 1px solid var(--trait); margin-top: 20px;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  max-width: var(--colonne); margin-inline: auto; padding: 22px 24px 40px;
+  color: var(--muet); font-size: 13px;
+}
+.pied img { height: 26px; opacity: .75; }
+
+@media (max-width: 860px) {
+  .deux { grid-template-columns: 1fr; }
+  .synthese { grid-template-columns: 1fr 1fr; }
+  .meta div { border-right: 0; border-bottom: 1px solid var(--trait); }
+}
+
+@media (max-width: 680px) {
+  .barre-sep, .barre-titre { display: none; }
+  .barre-in { padding: 10px 16px; }
+  .mot { font-size: 17px; letter-spacing: .3em; text-indent: .3em; }
+  .corps { padding: 0 16px 56px; }
+  .pied { padding-inline: 16px; }
+  .seance-tete h1 { font-size: 26px; }
+  .synthese { grid-template-columns: 1fr; }
+  .tuiles { grid-template-columns: 1fr; }
+  .apercu video { width: 100%; }
+}
+
+
+/* comparaison de plusieurs analyses : au-delà de quatre colonnes, on défile
+   horizontalement et la colonne des libellés reste visible */
+.defilable { overflow-x: auto; overscroll-behavior-x: contain; }
+.defilable .comparatif { min-width: 100%; }
+.comparatif.fige th[scope='row'] {
+  position: sticky; left: 0; background: var(--panneau);
+  box-shadow: 1px 0 0 var(--trait); z-index: 1;
+}
+.comparatif.fige thead td:first-child {
+  position: sticky; left: 0; background: var(--panneau); z-index: 2;
+}
+.etape-carte .defilable .imgs { padding-bottom: 2px; }
+.etape-carte, .defilable { min-width: 0; }
+
+/* vignette de l'instant repéré, dans la liste des services */
+.vignette-service {
+  height: 46px; width: auto; border-radius: 4px; border: 1px solid var(--trait);
+  background: #06121a; flex: none;
+}
+.liste-services label { gap: 10px; }
+
+/* raison affichée sous une valeur barrée : l'indice visuel seul ne se comprend pas */
+.synthese .pourquoi {
+  display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.25;
+  color: var(--veille);
+}

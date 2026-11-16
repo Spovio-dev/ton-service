@@ -1,0 +1,9 @@
+# Outils de développement et de test (en plus de requirements.txt)
+# Installation : pip install -r requirements-dev.txt
+# Tests        : python -m pytest            (depuis la racine du projet)
+# Lint         : python -m ruff check backend
+
+-r requirements.txt
+
+pytest>=7.4
+ruff>=0.6
