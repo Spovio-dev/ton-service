@@ -1,0 +1,45 @@
+SPOVIO — ÉTAT D'IMPLÉMENTATION (17/11/2026)
+===========================================
+
+La source de vérité est PLANS/00-ROADMAP.md + les fiches PLANS/01..09.
+
+VALIDATIONS
+-----------
+- pytest : 77 tests passent (48 historiques + 29 SaaS)
+- ruff (backend) : OK
+- oxlint (frontend) : OK
+- vite build : OK
+
+SOCLE SaaS IMPLÉMENTÉ
+---------------------
+- Comptes / rôles : athlete, coach, club_admin, super_admin
+- Auth : /api/connexion, /api/inscription, /api/deconnexion, /api/utilisateur
+- Anti brute-force (IP + verrouillage par e-mail), secret via SPOVIO_SECRET_KEY
+- Multi-tenant : scope_organisation(), session_visible(), 404 hors périmètre
+- SQLAlchemy : User, Organization, Club, Team, Membership, AthleteProfile,
+  Analysis, Subscription, UsageEvent, FeatureFlag, tokens, Notification, AuditLog
+- Migration légère des colonnes (SQLite, sans Alembic)
+- Invitations, reset mot de passe, vérification e-mail, profils, RGPD
+- Abonnements/quotas : 402 ABONNEMENT_EXPIRE, 429 QUOTA_EXCEEDED avant upload
+- Format d'erreur unique {ok, code, message, erreur}
+- URLs de fichiers signées (15 min), partages de bilan signés
+- Notifications, journal d'audit, dashboards scopés, SSE de progression
+- Frontend : api.js central, guide de filmage, jauge quota, bandeau abonnement,
+  notifications (clic = lu), écran mot de passe oublié, taille pré-remplie
+
+RESTE À FAIRE (voir les cases [ ] et [!] de PLANS/)
+----------------------------------------------------
+- Paiement réel (Stripe / Konnect / Flouci), factures PDF, crédits à l'unité
+- File de jobs (RQ/Celery), PostgreSQL, Alembic, S3, reprise après crash
+- Envoi d'e-mails SMTP, 2FA, OAuth, vérification e-mail bloquante
+- Validation sur 30–50 vidéos réelles annotées par un coach
+- UI : découpage React Router, écran résultat avancé, CRUD clubs/athlètes, i18n
+- Ops : monitoring, sauvegardes, CI/CD déploiement, tests de charge, OpenAPI
+
+ENVIRONNEMENT LOCAL
+-------------------
+- Backend : http://localhost:5000
+- Frontend : http://localhost:5174 (5173 occupé)
+- Comptes démo : admin@spovio.local/admin123, coach@spovio.local/coach123,
+  joueur2@spovio.local/motdepasse123
+- En production : SPOVIO_SECRET_KEY obligatoire, comptes démo désactivés

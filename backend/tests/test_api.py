@@ -24,6 +24,17 @@ def srv(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def client(srv):
+    """Client connecté en super_admin : les routes métier exigent une session."""
+    with srv.app.test_client() as c:
+        with c.session_transaction() as sess:
+            sess["_user_id"] = os.environ.get("SPOVIO_ADMIN_EMAIL", "admin@spovio.local")
+            sess["_fresh"] = True
+        yield c
+
+
+@pytest.fixture()
+def client_anon(srv):
+    """Client anonyme, pour vérifier les 401 sur les routes protégées."""
     with srv.app.test_client() as c:
         yield c
 

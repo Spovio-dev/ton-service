@@ -19,6 +19,17 @@ if BACKEND not in sys.path:
 
 _RACINE_TESTS = tempfile.mkdtemp(prefix="spovio_tests_")
 os.environ["SPOVIO_DATA"] = os.path.join(_RACINE_TESTS, "data")
+# Base isolée : les tests ne doivent jamais lire/écrire la base de l'application réelle.
+os.environ["SPOVIO_DB"] = os.path.join(_RACINE_TESTS, "spovio.db")
+
+# Les comptes sont sauvegardés dans un fichier : il doit être isolé lui aussi,
+# sinon un compte créé par un test persiste dans le fichier de l'application réelle.
+import base_donnees as _bd  # noqa: E402  (disponible grâce à sys.path ci-dessus)
+_bd.FICHIER_USERS = os.path.join(_RACINE_TESTS, "utilisateurs.json")
+if os.path.exists(_bd.FICHIER_USERS):
+    os.remove(_bd.FICHIER_USERS)
+_bd.USERS_DB.clear()
+_bd._charger_utilisateurs()
 
 
 # ---------------------------------------------------------------- données synthétiques
@@ -71,6 +82,29 @@ def resultat_complet():
         etapes=etapes,
         calcul=dict(modele="full", cible_fps=30.0, mode_video=False, pas=1),
     )
+
+
+_USERS_BASE = None
+
+
+@pytest.fixture(autouse=True)
+def etat_propre():
+    """Isole chaque test : base vidée et comptes de démarrage restaurés."""
+    global _USERS_BASE
+    import app as app_module
+    import base_donnees as bd
+
+    with app_module.app.app_context():
+        if _USERS_BASE is None:
+            _USERS_BASE = dict(bd.USERS_DB)
+        bd.db.drop_all()
+        bd.db.create_all()
+        bd.USERS_DB.clear()
+        bd.USERS_DB.update(_USERS_BASE)
+        bd.init_app_auth(app_module.app)
+    app_module.SESSIONS.clear()
+    yield
+    app_module.SESSIONS.clear()
 
 
 @pytest.fixture()

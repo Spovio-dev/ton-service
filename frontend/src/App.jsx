@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { api, ApiError, messageErreur } from './api'
 import './App.css'
 
 const COULEURS = ['#b4b4b4', '#3ca0ff', '#ffc83c', '#78dc50', '#ff783c', '#dc50c8', '#ffc800', '#ffffff']
@@ -28,17 +29,52 @@ export default function App() {
   const [seance, setSeance] = useState(null)
   const [historique, setHistorique] = useState([])
   const [erreur, setErreur] = useState(null)
+  const [utilisateur, setUtilisateur] = useState(null)
+  const [authPret, setAuthPret] = useState(false)
+  const [abonnement, setAbonnement] = useState(null)
+  const [notifications, setNotifications] = useState([])
+  const [features, setFeatures] = useState(null)
+  const [tailleProfil, setTailleProfil] = useState(null)
 
   const chargerHistorique = async () => {
-    try {
-      const r = await fetch('/api/sessions')
-      const d = await r.json()
-      if (!r.ok) throw new Error(d.erreur || 'Serveur indisponible')
-      setHistorique(d)
-    } catch { setErreur('Le serveur ne répond pas. Lance « python app.py » dans le dossier backend.') }
+    try { setHistorique(await api.get('/api/sessions')) }
+    catch (e) { setErreur(messageErreur(e)) }
   }
+  const chargerDonneesUtiles = async () => {
+    try {
+      const [ab, notif, feat, profil] = await Promise.all([
+        api.get('/api/abonnement').catch(() => null),
+        api.get('/api/notifications').catch(() => null),
+        api.get('/api/features').catch(() => null),
+        api.get('/api/profil/moi').catch(() => null),
+      ])
+      if (ab) setAbonnement(ab.abonnement)
+      if (notif) setNotifications(notif.notifications || [])
+      if (feat) setFeatures(feat)
+      if (profil?.taille_cm) setTailleProfil(profil.taille_cm)
+    } catch { /* ces données sont optionnelles */ }
+  }
+  // vérifier la session avant d'afficher l'interface : sans compte, on montre le formulaire
+  useEffect(() => {
+    let vivant = true
+    const verifier = async () => {
+      try {
+        const u = await api.get('/api/utilisateur')
+        if (vivant) {
+          setUtilisateur(u)
+          setEcran(ecranInitial(u.role))
+        }
+      } catch { /* serveur indisponible : l'écran de connexion permettra de réessayer */ }
+      if (vivant) setAuthPret(true)
+    }
+    verifier()
+    return () => { vivant = false }
+  }, [])
+
   // l'historique se charge après le rendu (appel réseau) : ce n'est pas un setState synchrone
-  useEffect(() => { chargerHistorique() }, []) // eslint-disable-line react/set-state-in-effect
+  useEffect(() => {
+    if (utilisateur) { chargerHistorique(); chargerDonneesUtiles() } // eslint-disable-line react/set-state-in-effect
+  }, [utilisateur])
 
   // suivi de l'analyse : flux SSE (Server-Sent Events) au lieu d'une interrogation
   // toutes les 1,5 s. Le serveur n'envoie que ce qui change, et seulement la progression.
@@ -52,10 +88,8 @@ export default function App() {
 
     const complet = async () => {
       try {
-        const r = await fetch(`/api/sessions/${sid}`)
-        const s = await r.json()
+        const s = await api.get(`/api/sessions/${sid}`)
         if (!vivant) return null
-        if (!r.ok) { setErreur(s.erreur || 'Séance introuvable'); return null }
         setSeance(s)
         if (s.etat !== 'en cours') {
           if (s.etat === 'terminé') setEcran('resultat')
@@ -63,8 +97,8 @@ export default function App() {
           chargerHistorique()
         }
         return s
-      } catch {
-        if (vivant) setErreur('Le serveur ne répond pas.')
+      } catch (e) {
+        if (vivant) setErreur(messageErreur(e))
         return null
       }
     }
@@ -102,21 +136,16 @@ export default function App() {
   const ouvrir = async (id) => {
     setErreur(null)
     try {
-      const r = await fetch(`/api/sessions/${id}`)
-      const s = await r.json()
-      if (!r.ok) throw new Error(s.erreur || 'Séance introuvable')
+      const s = await api.get(`/api/sessions/${id}`)
       setSid(id); setSeance(s); setEcran(s.etat === 'en cours' ? 'analyse' : 'resultat')
       window.scrollTo(0, 0)
-    } catch (e) { setErreur(e.message || 'Le serveur ne répond pas.') }
+    } catch (e) { setErreur(messageErreur(e)) }
   }
   const accueil = () => { setEcran('accueil'); setSeance(null); setSid(null); setErreur(null); chargerHistorique() }
   const supprimer = async (id) => {
     if (!window.confirm('Supprimer cette séance, ses vidéos et ses mesures ?')) return
-    try {
-      const r = await fetch(`/api/sessions/${id}`, { method: 'DELETE' })
-      const d = await r.json().catch(() => ({}))
-      if (!r.ok) throw new Error(d.erreur || 'Suppression impossible')
-    } catch (e) { setErreur(e.message || 'Suppression impossible') }
+    try { await api.delete(`/api/sessions/${id}`) }
+    catch (e) { setErreur(messageErreur(e)) }
     chargerHistorique()
   }
   const lancee = (id) => { setSid(id); setSeance(null); setEcran('analyse') }
@@ -127,7 +156,7 @@ export default function App() {
   const comparer = async (ids) => {
     setErreur(null)
     try {
-      const seances = await Promise.all(ids.map(async (id) => (await fetch(`/api/sessions/${id}`)).json()))
+      const seances = await Promise.all(ids.map((id) => api.get(`/api/sessions/${id}`)))
       const entrees = seances.flatMap((s) => s.videos
         .filter((v) => v.etat === 'terminé')
         .map((v) => ({ ...v, sid: s.id, seance: s, titre: `${s.nom} — ${v.label}` })))
@@ -135,6 +164,24 @@ export default function App() {
       setComparees({ seances, entrees }); setEcran('comparaison'); window.scrollTo(0, 0)
     } catch { setErreur('Le serveur ne répond pas.') }
   }
+
+  const deconnecter = async () => {
+    try { await api.post('/api/deconnexion') } catch { /* déconnexion locale quand même */ }
+    setUtilisateur(null); setHistorique([]); setSeance(null); setSid(null)
+    setAbonnement(null); setNotifications([])
+    setEcran('accueil'); setComparees(null); setErreur(null)
+  }
+
+  const connecte = (u) => { setUtilisateur(u); setEcran(ecranInitial(u.role)); chargerDonneesUtiles() }
+
+  const marquerNotificationsLues = async () => {
+    await Promise.all(notifications.filter((n) => !n.lu).map((n) =>
+      api.post(`/api/notifications/${n.id}/lu`).catch(() => null)))
+    setNotifications((liste) => liste.map((n) => ({ ...n, lu: true })))
+  }
+
+  if (!authPret) return <main className="corps"><p className="bloc note">Vérification de la session…</p></main>
+  if (!utilisateur) return <Connexion onConnecte={connecte} features={features} />
 
   return (
     <>
@@ -146,8 +193,28 @@ export default function App() {
           </div>
           <div className="barre-sep" />
           <p className="barre-titre">Analyse du service de tennis</p>
-          {ecran !== 'accueil' && <><span className="espace" />
-            <button className="sec petit" onClick={accueil}>Séances</button></>}
+          <span className="espace" />
+          {['super_admin', 'coach', 'club_admin'].includes(utilisateur.role) ? <>
+            <button className={ecran === ecranInitial(utilisateur.role) ? 'petit' : 'sec petit'}
+                    onClick={() => { setEcran(ecranInitial(utilisateur.role)); setErreur(null) }}>
+              {utilisateur.role === 'super_admin' ? 'Tableau de bord' : 'Espace entraîneur'}
+            </button>
+            <button className={ecran !== ecranInitial(utilisateur.role) ? 'petit' : 'sec petit'}
+                    onClick={accueil}>Analyse</button>
+          </> : ecran !== 'accueil' && <button className="sec petit" onClick={accueil}>Séances</button>}
+          {abonnement && <span className="quota" title={`Plan ${abonnement.plan}`}>
+            <span>Quota : {abonnement.usage.analyses}/{abonnement.quota.analyses}</span>
+            <span className="quota-barre"><span style={{
+              width: `${Math.min(100, (abonnement.usage.analyses / Math.max(1, abonnement.quota.analyses)) * 100)}%`,
+            }} /></span>
+          </span>}
+          {notifications.length > 0 && <button className="sec petit cloche"
+            title={`${notifications.filter((n) => !n.lu).length} notification(s)`}
+            onClick={marquerNotificationsLues}>
+            🔔 {notifications.filter((n) => !n.lu).length || ''}
+          </button>}
+          <span className="utilisateur">Connecté : <b>{utilisateur.email || utilisateur.user_id}</b> · {utilisateur.role}</span>
+          <button className="sec petit" onClick={deconnecter}>Déconnexion</button>
         </div>
       </header>
       {/* filet : le dégradé de la marque tant qu'il n'y a pas d'étapes, les 8 couleurs ensuite */}
@@ -155,8 +222,15 @@ export default function App() {
 
       <main className="corps">
         {erreur && <p className="bloc alerte-txt" role="alert" aria-live="assertive">{erreur}</p>}
+        {ecran === 'admin' && <AdminDashboard onOuvrir={ouvrir} />}
+        {ecran === 'coach' && <CoachDashboard onOuvrir={ouvrir} />}
         {ecran === 'accueil' && <>
-          <Nouvelle onLancee={lancee} onErreur={setErreur} />
+          <GuideFilmage />
+          <Nouvelle onLancee={lancee} onErreur={setErreur} abonnement={abonnement}
+                    onAbonnement={setAbonnement} tailleProfil={tailleProfil}
+                    estCoach={['coach', 'club_admin', 'super_admin'].includes(utilisateur.role)} />
+          <BandeauAbonnement abonnement={abonnement} />
+          {notifications.length > 0 && <Notifications liste={notifications} />}
           <Seances liste={historique} onOuvrir={ouvrir} onSupprimer={supprimer} onComparer={comparer} />
         </>}
         {ecran === 'analyse' && <>
@@ -175,13 +249,370 @@ export default function App() {
   )
 }
 
+/* ---------------------------------------------------------------- tableau de bord admin */
+const STATUTS = {
+  AVAILABLE: ['Disponible', 'ok'],
+  IN_DEVELOPMENT: ['En développement', 'encours'],
+  COMING_SOON: ['Bientôt disponible', 'attente'],
+  DISABLED: ['Désactivé', 'off'],
+}
+const ecranInitial = (role) => role === 'super_admin' ? 'admin'
+  : (role === 'coach' || role === 'club_admin') ? 'coach' : 'accueil'
+
+/* ---------------------------------------------------------------- guide de filmage */
+function GuideFilmage() {
+  const [ouvert, setOuvert] = useState(false)
+  return <section className="bloc guide">
+    <div className="bloc-tete">
+      <h2>Avant de filmer</h2>
+      <button className="nu petit" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
+        {ouvert ? 'Masquer le guide' : 'Voir le guide de placement'}
+      </button>
+    </div>
+    {ouvert ? <div className="guide-grille">
+      <div><b>1. Place la caméra</b><p className="note">À hauteur d’épaule, à 4–6 m sur le côté ou derrière le joueur. Cadre le joueur entier, balle comprises.</p></div>
+      <div><b>2. Vise la lumière</b><p className="note">Filme de face ou de trois quarts, jamais contre-jour. Évite les ombres portées sur le visage.</p></div>
+      <div><b>3. Règle la vidéo</b><p className="note">Paysage (pas vertical), 60 fps si possible, au moins 25 fps. Une vidéo trop sombre ou saccadée baisse la précision des mesures.</p></div>
+      <div><b>4. Un seul joueur</b><p className="note">Dégage l’arrière-plan : plusieurs personnes dans l’image rendent la détection du service moins fiable.</p></div>
+    </div> : <p className="note">Caméra à hauteur d’épaule, joueur entier dans le cadre, lumière de face, 60 fps si possible.</p>}
+  </section>
+}
+
+/* ---------------------------------------------------------------- abonnement / notifications */
+function BandeauAbonnement({ abonnement }) {
+  if (!abonnement) return null
+  const { plan, usage, quota, restant, statut } = abonnement
+  return <section className="bloc">
+    <div className="bloc-tete"><h2>Mon abonnement</h2><p className="note">Plan {plan} · {statut}</p></div>
+    <p className="note">Analyses ce mois : <b>{usage.analyses}/{quota.analyses}</b> — {restant} restante(s).
+      Athlètes : {usage.athlètes}/{quota.athletes}.</p>
+    <div className="quota-barre grande"><span style={{
+      width: `${Math.min(100, (usage.analyses / Math.max(1, quota.analyses)) * 100)}%`,
+    }} /></div>
+    {restant === 0 && <p className="note alerte-txt">Quota atteint. Passe à un plan supérieur ou achète des crédits pour continuer (code QUOTA_EXCEEDED).</p>}
+  </section>
+}
+
+function Notifications({ liste }) {
+  return <section className="bloc">
+    <div className="bloc-tete"><h2>Notifications</h2><p className="note">{liste.length} récente(s)</p></div>
+    <ul className="notifications">
+      {liste.slice(0, 5).map((n) => <li key={n.id}>
+        <b>{n.titre}</b> {n.message}
+        <span className="note">{n.date ? dateFr(n.date) : ''}</span>
+      </li>)}
+    </ul>
+  </section>
+}
+
+function CoachDashboard({ onOuvrir }) {
+  const [donnees, setDonnees] = useState(null)
+  const [erreur, setErreur] = useState(null)
+
+  useEffect(() => {
+    let vivant = true
+    api.get('/api/coach/dashboard')
+      .then((d) => { if (vivant) setDonnees(d) })
+      .catch((e) => { if (vivant) setErreur(messageErreur(e)) })
+    return () => { vivant = false }
+  }, [])
+
+  if (erreur) return <p className="bloc alerte-txt" role="alert">{erreur}</p>
+  if (!donnees) return <p className="bloc note">Chargement de l’espace entraîneur…</p>
+
+  const { stats, athletes, analyses, fonctionnalites, sessions } = donnees
+  return <>
+    <section className="bloc admin-intro">
+      <h1>Espace entraîneur</h1>
+      <p className="note">Suivi des athlètes et des analyses vidéo. Le bouton « Analyse » ouvre le service de tennis.</p>
+    </section>
+
+    <section className="bloc">
+      <div className="stats">
+        <div className="stat"><b>{stats.athletes}</b><span>Athlètes suivis</span></div>
+        <div className="stat"><b>{stats.analyses}</b><span>Analyses enregistrées</span></div>
+        <div className="stat"><b>{stats.sessions}</b><span>Séances vidéo</span></div>
+      </div>
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Athlètes suivis</h2><p className="note">{athletes.length} athlète(s)</p></div>
+      {athletes.length === 0 ? <p className="note">Aucun compte athlète pour le moment.</p> :
+        <div className="tableau-defilant">
+          <table className="tableau">
+            <thead><tr><th>E-mail</th><th>Nom</th><th>Taille</th><th>Organisation</th><th>Actif</th></tr></thead>
+            <tbody>
+              {athletes.map((a) => <tr key={a.email}>
+                <td>{a.email}</td><td>{a.nom || '—'}</td>
+                <td>{a.taille ? `${a.taille} cm` : '—'}</td>
+                <td>{a.organisation}</td><td>{a.actif ? 'Oui' : 'Non'}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>}
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Analyses enregistrées</h2><p className="note">Dernières analyses de la plateforme</p></div>
+      {analyses.length === 0 ? <p className="note">Aucune analyse enregistrée pour le moment.</p> :
+        <div className="tableau-defilant">
+          <table className="tableau">
+            <thead><tr><th>Titre</th><th>Mode</th><th>État</th><th>Date</th></tr></thead>
+            <tbody>
+              {analyses.map((a) => <tr key={a.id}>
+                <td>{a.titre}</td><td>{a.mode}</td>
+                <td><span className={`badge ${CLASSE_ETAT[a.etat] || ''}`}>{a.etat}</span></td>
+                <td>{a.date ? dateFr(a.date) : '—'}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>}
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Fonctionnalités</h2><p className="note">Disponibilité des modules</p></div>
+      <ul className="fonctionnalites">
+        {Object.entries(fonctionnalites).map(([cle, f]) => {
+          const [libelle, classe] = STATUTS[f.statut] || [f.statut, 'attente']
+          return <li key={cle}>
+            <span><b>{f.description}</b> <small>{cle}</small></span>
+            <span className={`badge ${classe}`}>{libelle}</span>
+          </li>
+        })}
+      </ul>
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Séances récentes</h2><p className="note">10 dernières analyses vidéo</p></div>
+      {sessions.length === 0 ? <p className="note">Aucune séance pour le moment.</p> :
+        <div className="tableau-defilant">
+          <table className="tableau">
+            <thead><tr><th>Nom</th><th>Date</th><th>État</th><th></th></tr></thead>
+            <tbody>
+              {sessions.map((s) => <tr key={s.id}>
+                <td>{s.nom}</td><td>{dateFr(s.date)}</td>
+                <td><span className={`badge ${CLASSE_ETAT[s.etat] || ''}`}>{s.etat}</span></td>
+                <td><button type="button" className="nu petit" onClick={() => onOuvrir(s.id)}>Ouvrir</button></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>}
+    </section>
+  </>
+}
+
+function AdminDashboard({ onOuvrir }) {
+  const [donnees, setDonnees] = useState(null)
+  const [erreur, setErreur] = useState(null)
+
+  useEffect(() => {
+    let vivant = true
+    api.get('/api/admin/dashboard')
+      .then((d) => { if (vivant) setDonnees(d) })
+      .catch((e) => { if (vivant) setErreur(messageErreur(e)) })
+    return () => { vivant = false }
+  }, [])
+
+  if (erreur) return <p className="bloc alerte-txt" role="alert">{erreur}</p>
+  if (!donnees) return <p className="bloc note">Chargement du tableau de bord…</p>
+
+  const { stats, utilisateurs, organisations, fonctionnalites, sessions } = donnees
+  return <>
+    <section className="bloc admin-intro">
+      <h1>Tableau de bord</h1>
+      <p className="note">Vue d’ensemble de la plateforme SPOVIO. Les analyses vidéo restent accessibles via « Analyse ».</p>
+    </section>
+
+    <section className="bloc">
+      <div className="stats">
+        <div className="stat"><b>{stats.utilisateurs}</b><span>Comptes</span></div>
+        <div className="stat"><b>{stats.organisations}</b><span>Organisations</span></div>
+        <div className="stat"><b>{stats.memberships}</b><span>Appartenances</span></div>
+        <div className="stat"><b>{stats.analyses}</b><span>Analyses enregistrées</span></div>
+        <div className="stat"><b>{stats.sessions}</b><span>Séances vidéo</span></div>
+      </div>
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Utilisateurs</h2><p className="note">{utilisateurs.length} compte(s)</p></div>
+      <div className="tableau-defilant">
+        <table className="tableau">
+          <thead><tr><th>E-mail</th><th>Rôle</th><th>Organisations</th><th>Actif</th></tr></thead>
+          <tbody>
+            {utilisateurs.map((u) => <tr key={u.id}>
+              <td>{u.email}</td>
+              <td><span className="badge">{u.role}</span></td>
+              <td>{u.organisations.join(', ') || '—'}</td>
+              <td>{u.actif ? 'Oui' : 'Non'}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Organisations</h2><p className="note">{organisations.length} organisation(s)</p></div>
+      <div className="tableau-defilant">
+        <table className="tableau">
+          <thead><tr><th>Nom</th><th>Membres actifs</th><th>Description</th></tr></thead>
+          <tbody>
+            {organisations.map((o) => <tr key={o.id}>
+              <td>{o.nom}</td><td>{o.membres}</td><td>{o.description || '—'}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Fonctionnalités</h2><p className="note">Disponibilité des modules</p></div>
+      <ul className="fonctionnalites">
+        {Object.entries(fonctionnalites).map(([cle, f]) => {
+          const [libelle, classe] = STATUTS[f.statut] || [f.statut, 'attente']
+          return <li key={cle}>
+            <span><b>{f.description}</b> <small>{cle}</small></span>
+            <span className={`badge ${classe}`}>{libelle}</span>
+          </li>
+        })}
+      </ul>
+    </section>
+
+    <section className="bloc">
+      <div className="bloc-tete"><h2>Séances récentes</h2><p className="note">10 dernières analyses</p></div>
+      {sessions.length === 0 ? <p className="note">Aucune séance pour le moment.</p> :
+        <div className="tableau-defilant">
+          <table className="tableau">
+            <thead><tr><th>Nom</th><th>Date</th><th>État</th><th></th></tr></thead>
+            <tbody>
+              {sessions.map((s) => <tr key={s.id}>
+                <td>{s.nom}</td><td>{dateFr(s.date)}</td>
+                <td><span className={`badge ${CLASSE_ETAT[s.etat] || ''}`}>{s.etat}</span></td>
+                <td><button type="button" className="nu petit" onClick={() => onOuvrir(s.id)}>Ouvrir</button></td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>}
+    </section>
+  </>
+}
+
+/* ---------------------------------------------------------------- authentification */
+function Connexion({ onConnecte, features }) {
+  const [mode, setMode] = useState('connexion') // connexion | inscription | reset
+  const [email, setEmail] = useState('')
+  const [motDePasse, setMotDePasse] = useState('')
+  const [token, setToken] = useState('')
+  const [role, setRole] = useState('athlete')
+  const [erreur, setErreur] = useState(null)
+  const [succes, setSucces] = useState(null)
+  const [envoi, setEnvoi] = useState(false)
+
+  const soumettre = async (e) => {
+    e.preventDefault()
+    setErreur(null); setSucces(null); setEnvoi(true)
+    try {
+      if (mode === 'reset') {
+        if (!token) {
+          await api.post('/api/mot-de-passe/demande', { email })
+          setSucces('Si ce compte existe, un lien de réinitialisation a été envoyé (visible dans les logs en développement).')
+        } else {
+          await api.post('/api/mot-de-passe/reinitialise', { token, password: motDePasse })
+          setSucces('Mot de passe mis à jour. Tu peux maintenant te connecter.')
+          setMode('connexion'); setToken(''); setMotDePasse('')
+        }
+      } else {
+        onConnecte(await api.post(mode === 'connexion' ? '/api/connexion' : '/api/inscription',
+          mode === 'connexion' ? { email, password: motDePasse } : { email, password: motDePasse, role }))
+      }
+    } catch (e) { setErreur(messageErreur(e)) }
+    finally { setEnvoi(false) }
+  }
+
+  return (
+    <>
+      <header className="barre">
+        <div className="barre-in">
+          <div className="marque"><img src="/spovio-mark.png" alt="Spovio" /><span className="mot">SPOVIO</span></div>
+          <div className="barre-sep" />
+          <p className="barre-titre">Analyse du service de tennis</p>
+        </div>
+      </header>
+      <div className="filet-marque" aria-hidden="true" />
+      <main className="corps connexion-corps">
+        <section className="bloc connexion-bloc">
+          <div className="connexion-tete">
+            <img src="/spovio-mark.png" alt="" />
+            <div>
+              <h1>{mode === 'connexion' ? 'Connecte-toi' : mode === 'inscription' ? 'Crée un compte' : 'Mot de passe oublié'}</h1>
+              <p className="note">{mode === 'connexion'
+                ? 'Reprends tes séances ou change de compte pour analyser un autre joueur.'
+                : mode === 'inscription'
+                  ? 'Un compte athlète suffit pour enregistrer tes analyses.'
+                  : 'Demande un lien, puis colle-le avec ton nouveau mot de passe.'}</p>
+            </div>
+          </div>
+          {erreur && <p className="bloc alerte-txt" role="alert" aria-live="assertive">{erreur}</p>}
+          {succes && <p className="bloc note" role="status">{succes}</p>}
+          <form className="connexion-form" onSubmit={soumettre}>
+            <label>Adresse e-mail
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                     autoComplete="email" required />
+            </label>
+            {mode === 'reset' && <label>Jeton reçu par e-mail (facultatif pour demander le lien)
+              <input type="text" value={token} onChange={(e) => setToken(e.target.value)}
+                     placeholder="Colle le token ici" />
+            </label>}
+            {(mode !== 'reset' || token) && <label>Mot de passe
+              <input type="password" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)}
+                     autoComplete={mode === 'connexion' ? 'current-password' : 'new-password'}
+                     minLength={mode === 'inscription' || token ? 8 : 1} required />
+            </label>}
+            {mode === 'inscription' && <label>Type de compte
+              <select value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="athlete">Athlète — analyser mes services</option>
+                <option value="coach">Entraîneur — suivre des athlètes</option>
+              </select>
+            </label>}
+            <button type="submit" disabled={envoi}>
+              {envoi ? 'En cours…' : mode === 'connexion' ? 'Se connecter'
+                : mode === 'inscription' ? 'Créer le compte'
+                  : token ? 'Réinitialiser' : 'Envoyer le lien'}
+            </button>
+          </form>
+          <p className="note">
+            {mode === 'connexion' ? 'Pas encore de compte ? ' : 'Déjà un compte ? '}
+            <button type="button" className="nu petit"
+                    onClick={() => { setMode(mode === 'connexion' ? 'inscription' : 'connexion'); setErreur(null); setSucces(null) }}>
+              {mode === 'connexion' ? 'En créer un' : 'Se connecter'}
+            </button>
+            {mode !== 'reset' && <> · <button type="button" className="nu petit"
+              onClick={() => { setMode('reset'); setErreur(null); setSucces(null) }}>Mot de passe oublié ?</button></>}
+          </p>
+          {mode === 'connexion' && features?.demo_mode !== false && <p className="note connexion-indice">
+            Démonstration : <b>admin@spovio.local</b> / <b>admin123</b> ·
+            entraîneur <b>coach@spovio.local</b> / <b>coach123</b>.
+          </p>}
+        </section>
+      </main>
+      <footer className="pied">
+        <img src="/spovio-mark.png" alt="" />
+        <span>Spovio — mesures 2D indicatives, à valider avec l’entraîneur.</span>
+      </footer>
+    </>
+  )
+}
+
 /* ---------------------------------------------------------------- nouvelle analyse */
-function Nouvelle({ onLancee, onErreur }) {
+function Nouvelle({ onLancee, onErreur, abonnement, onAbonnement, tailleProfil, estCoach }) {
   const [nom, setNom] = useState('')
   const [lignes, setLignes] = useState([{ fichier: null, label: 'auto', crop: 'auto' }])
   const [garder, setGarder] = useState(true)
   const [taille, setTaille] = useState('')
   const [envoi, setEnvoi] = useState(false)
+  // la taille du profil est proposée mais reste modifiable (un joueur différent peut être filmé)
+  useEffect(() => {
+    if (tailleProfil && !taille) setTaille(String(tailleProfil)) // eslint-disable-line react/set-state-in-effect
+  }, [tailleProfil]) // eslint-disable-line react-hooks/exhaustive-deps
   const tailleOk = +taille >= 120 && +taille <= 230
   const maj = (i, ch) => setLignes(lignes.map((l, j) => (j === i ? { ...l, ...ch } : l)))
   const prets = lignes.filter((l) => l.fichier)
@@ -232,8 +663,7 @@ function Nouvelle({ onLancee, onErreur }) {
     setScan({ etat: 'cours' }); onErreur(null)
     const fd = new FormData(); fd.append('video', f)
     try {
-      const r = await fetch('/api/services', { method: 'POST', body: fd })
-      const d = await r.json(); if (!r.ok) throw new Error(d.erreur)
+      const d = await api.upload('/api/services', fd)
       setScan({ etat: 'fait', ...d, choisis: d.services.map((s) => s.numero) })
     } catch (e) {
       setScan({ etat: 'fait', services: [], erreur: e.message })
@@ -259,8 +689,7 @@ function Nouvelle({ onLancee, onErreur }) {
     const fd = new FormData()
     deux.forEach((l) => fd.append('videos', l.fichier))
     try {
-      const r = await fetch('/api/comparer', { method: 'POST', body: fd })
-      const d = await r.json(); if (!r.ok) throw new Error(d.erreur)
+      const d = await api.upload('/api/comparer', fd)
       setVerif({ etat: 'fait', noms, ...d })
     } catch (e) { setVerif({ etat: 'fait', noms, erreur: e.message }) }
   }
@@ -306,10 +735,16 @@ function Nouvelle({ onLancee, onErreur }) {
       })
     }
     try {
-      const r = await fetch('/api/sessions', { method: 'POST', body: fd })
-      const d = await r.json(); if (!r.ok) throw new Error(d.erreur)
+      const d = await api.upload('/api/sessions', fd)
       onLancee(d.id)
-    } catch (e) { onErreur(e.message); setEnvoi(false) }
+    } catch (e) {
+      // Les erreurs de quota/billing sont affichées telles quelles ; on rafraîchit
+      // l'abonnement pour que la jauge reflète immédiatement la réalité du serveur.
+      if (e instanceof ApiError && ['QUOTA_EXCEEDED', 'ABONNEMENT_EXPIRE'].includes(e.code)) {
+        api.get('/api/abonnement').then((d) => onAbonnement?.(d.abonnement)).catch(() => null)
+      }
+      onErreur(messageErreur(e)); setEnvoi(false)
+    }
   }
 
   return (
@@ -327,6 +762,11 @@ function Nouvelle({ onLancee, onErreur }) {
         <div className="bloc-tete">
           <h2>Nouvelle analyse</h2>
           <p>Compte deux à cinq minutes par vue.</p>
+          {abonnement && <p className="note">
+            {estCoach ? 'Analyses de ton organisation' : 'Tes analyses'} ce mois :
+            {' '}<b>{abonnement.usage.analyses}/{abonnement.quota.analyses}</b>
+            {abonnement.restant === 0 && <span className="alerte-txt"> · quota atteint</span>}
+          </p>}
         </div>
         <div className="panneau">
           <div className="champs">
@@ -848,12 +1288,10 @@ function Resultat({ seance, onRafraichir }) {
     if (!window.confirm(`Retirer ${vue.label} de la séance ? Ses images et ses vidéos seront supprimées, `
       + `et les mesures de ${quoi} ne compteront plus.`)) return
     try {
-      const r = await fetch(`/api/sessions/${seance.id}/${vue.id}`, { method: 'DELETE' })
-      const d = await r.json().catch(() => ({}))
-      if (!r.ok) { window.alert(d.erreur || 'Suppression impossible'); return }
+      await api.delete(`/api/sessions/${seance.id}/${vue.id}`)
       stopper(); setIv(0); setActif(0)
       onRafraichir()
-    } catch { window.alert('Le serveur ne répond pas : suppression impossible.') }
+    } catch (e) { window.alert(messageErreur(e)) }
   }
   async function etapeSeule(k) { stop.current = false; setGuidee(false); await jouerEtape(k) }
   async function lectureGuidee() {

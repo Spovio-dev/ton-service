@@ -75,7 +75,7 @@ a { color: var(--cyan); text-decoration-color: color-mix(in srgb, var(--cyan) 40
 a:hover { color: var(--menthe); }
 
 /* --- champs --- */
-input[type='text'], input[type='number'], select {
+input[type='text'], input[type='number'], input[type='email'], input[type='password'], select {
   font: inherit;
   color: var(--craie);
   background: #091c29;
@@ -83,7 +83,8 @@ input[type='text'], input[type='number'], select {
   border-radius: var(--r);
   padding: 9px 11px;
 }
-input[type='text']:hover, input[type='number']:hover, select:hover { border-color: var(--trait-fort); }
+input[type='text']:hover, input[type='number']:hover, input[type='email']:hover,
+input[type='password']:hover, select:hover { border-color: var(--trait-fort); }
 input[type='number'] { width: 76px; }
 select { cursor: pointer; }
 input[type='file'] {

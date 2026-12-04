@@ -21,7 +21,12 @@ if not exist "frontend\node_modules" (
   exit /b 1
 )
 
+REM Si le port 5173 est deja occupe, Vite demarre sur le port suivant.
+set "PORT=5173"
+netstat -ano | findstr ":5173" | findstr "LISTENING" >nul
+if not errorlevel 1 set "PORT=5174"
+
 start "Spovio backend" /D "%~dp0backend" cmd /k venv\Scripts\python app.py
-start "Spovio frontend" /D "%~dp0frontend" cmd /k npm run dev
+start "Spovio frontend" /D "%~dp0frontend" cmd /k npm run dev -- --port %PORT%
 timeout /t 4 /nobreak >nul
-start "" http://localhost:5173
+start "" http://localhost:%PORT%

@@ -17,6 +17,11 @@ image par image, à partir de l'estimation de pose du joueur.
 
 Tout est calculé **en local** : les vidéos et les mesures ne quittent pas la machine.
 
+> **SaaS / multi-utilisateurs** : l'application dispose désormais de comptes, de rôles
+> (athlète, coach, responsable de club, super-admin), de quotas, d'invitations, de
+> réinitialisation de mot de passe, d'un journal d'audit et de notifications. La feuille
+> de route complète, avec le détail de ce qui reste à faire, est dans [`PLANS/`](PLANS/).
+
 ---
 
 ## Pile technique
@@ -86,6 +91,19 @@ npm run dev
 Puis ouvre **http://localhost:5173** dans ton navigateur. Le frontend redirige
 automatiquement les appels `/api` et `/files` vers le backend.
 
+Au premier affichage, l'interface demande une connexion. Comptes de démonstration :
+`admin@spovio.local` / `admin123` et `coach@spovio.local` / `coach123`. Le lien
+« En créer un » permet de créer un compte athlète ou entraîneur (`POST /api/inscription`)
+; les comptes sont conservés dans `backend/data/utilisateurs.json`. « Déconnexion »
+permet de changer de compte.
+
+Un `super_admin` arrive sur le **tableau de bord** (`/api/admin/dashboard` : comptes,
+organisations, fonctionnalités, séances) ; un compte `coach` arrive sur l’**espace
+entraîneur** (`/api/coach/dashboard` : athlètes, analyses, séances). Dans les deux cas,
+le bouton « Analyse » ouvre l’interface du service. Un compte athlète arrive directement
+sur l’analyse.
+Si le port 5173 est occupé, Vite utilise 5174 et `lancer.bat` ouvre le bon port.
+
 ---
 
 ## Structure du projet
@@ -94,16 +112,21 @@ automatiquement les appels `/api` et `/files` vers le backend.
 tennis_ftt/
 ├── backend/
 │   ├── app.py              # serveur Flask, API, SSE de progression, stockage des séances
+│   ├── base_donnees.py     # SQLAlchemy : comptes, organisations, abonnements, tokens, audit
+│   ├── securite.py         # RBAC, multi-tenant, erreurs uniformes, tokens signés, anti brute-force
+│   ├── abonnements.py      # plans, quotas, événements d'usage
+│   ├── routes_saas.py      # comptes, invitations, profils, notifications, RGPD, partages
 │   ├── pipeline.py         # cœur : lecture vidéo, pose, repérage des services, mesures
 │   ├── rapport.py          # génération du bilan PDF (références ATP)
 │   ├── constantes.py       # les 8 étapes (français / anglais), partagées
 │   ├── requirements.txt    # dépendances d'exécution
 │   ├── requirements-dev.txt # + pytest et ruff
 │   ├── requirements-test.txt # sous-ensemble utilisé par la CI
-│   ├── tests/              # pytest : API, pipeline, rapport
-│   └── data/               # séances analysées (créé à l'usage, non versionné)
+│   ├── tests/              # pytest : API, pipeline, rapport, SaaS (`test_saas.py`)
+│   └── data/               # séances analysées + base SQLite (créé à l'usage, non versionné)
+├── PLANS/                  # feuille de route SaaS, phase par phase (source de vérité)
 ├── frontend/
-│   ├── src/                # interface React
+│   ├── src/                # interface React (`api.js` = client API central)
 │   └── public/             # logo, favicon, assets
 ├── .github/workflows/ci.yml # lint + tests + build à chaque envoi
 ├── pyproject.toml          # configuration pytest et ruff
@@ -119,7 +142,7 @@ Depuis la **racine** du projet :
 ```bash
 pip install -r backend/requirements-dev.txt
 
-python -m pytest          # tests API, pipeline et PDF, sans vidéo réelle
+python -m pytest          # 77 tests : API, pipeline, PDF et SaaS, sans vidéo réelle
 python -m ruff check backend
 
 cd frontend
@@ -128,8 +151,13 @@ npm run build
 ```
 
 Les tests n'ont besoin ni de MediaPipe, ni de matplotlib, ni de ffmpeg : le pipeline
-les importe seulement dans les fonctions qui les utilisent. La CI (`.github/workflows/ci.yml`)
-rejoue exactement ces commandes.
+les importe seulement dans les fonctions qui les utilisent. La base de test est isolée
+via `SPOVIO_DB` / `FICHIER_USERS` redirigés dans un dossier temporaire : aucun test ne
+modifie les comptes ni les séances de l'application. La CI
+(`.github/workflows/ci.yml`) rejoue exactement ces commandes.
+
+> Pendant les tests, ffmpeg peut écrire `moov atom not found` sur stderr : c'est le test
+> « vidéo illisible » qui vérifie le refus propre du fichier. Les tests passent.
 
 ---
 
@@ -146,7 +174,43 @@ rejoue exactement ces commandes.
 | `POST` | `/api/comparer` | deux vidéos = même série ? |
 | `GET` | `/api/sessions/<id>/<vue>/bilan.pdf` | bilan PDF |
 | `DELETE` | `/api/sessions/<id>` ou `/<id>/<vue>` | supprimer |
-| `GET` | `/files/<id>/<vue>/<fichier>` | vidéos, images, courbes (`?dl=1` pour télécharger) |
+| `GET` | `/files/<id>/<vue>/<fichier>` | vidéos, images, courbes (`?dl=1` pour télécharger) — protégé |
+
+### Comptes, sécurité et abonnement
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| `POST` | `/api/inscription` / `/api/connexion` / `/api/deconnexion` | comptes (anti brute-force) |
+| `GET` | `/api/utilisateur` | utilisateur connecté |
+| `POST` | `/api/mot-de-passe/demande` / `/api/mot-de-passe/reinitialise` | reset (token à usage unique) |
+| `POST` | `/api/email/verification-demande` / `GET` `/api/email/verifie/<token>` | verification e-mail |
+| `GET/PATCH` | `/api/profil/moi` | profil athlète (taille pré-remplie à l'analyse) |
+| `GET/POST` | `/api/invitations` (+ `/accepter`) | inviter un athlète, accepter un lien |
+| `GET/POST/PATCH/DELETE` | `/api/utilisateurs`, `/api/organisations`, `/api/clubs`, `/api/equipes` | administration |
+| `GET` | `/api/admin/dashboard` / `/api/coach/dashboard` | tableaux de bord filtrés par organisation |
+| `GET` | `/api/abonnement` | plan, quotas, usage, jours restants |
+| `GET` | `/api/features` / `PUT` `/api/features/admin/<clé>` | fonctionnalités + `demo_mode` |
+| `GET/POST` | `/api/notifications`, `/api/partages` | notifications, partage signé d'un bilan |
+| `GET` | `/api/audit` | journal d'audit (admins) |
+| `GET` | `/api/mes-donnees` / `DELETE` `/api/mon-compte` | export / suppression RGPD |
+| `GET` | `/api/fichiers/<token>` | lien de fichier signé (15 min) |
+| `POST` | `/api/fichiers/<sid>/<vid>/<nom>/lien` | créer un lien signé |
+
+Toutes ces routes (sauf ping, connexion, inscription, reset et liens signés) exigent une
+session. Une ressource hors périmètre renvoie **404** pour ne pas révéler son existence.
+
+**Rôles** : un `athlete` voit ses analyses, un `coach` celles de ses athlètes
+(`AthleteProfile.entraineur_id`), un `club_admin` toute son organisation, un `super_admin`
+tout. Le contrôle est centralisé dans `scope_organisation()` / `session_visible()`.
+
+**Erreurs** : format unique `{ok: false, code, message, erreur}` (la clé `erreur` est
+conservée pour compatibilité). Le frontend affiche `message` et le `code` via
+`messageErreur()`. Codes notables : `AUTH_REQUIRED`, `FORBIDDEN`, `QUOTA_EXCEEDED`
+(429), `ABONNEMENT_EXPIRE` (402), `LIEN_EXPIRE` (403), `FICHIER_TROP_GROS` (413),
+`ERREUR_INTERNE` (500, trace uniquement dans les logs).
+
+**Quotas** : le plan gratuit autorise 3 analyses/mois ; `POST /api/sessions` vérifie le
+quota **avant** l'upload et crée un `UsageEvent`. Les compteurs sont remis à zéro chaque mois.
 
 Une analyse lourde à la fois est exécutée (sémaphore) ; les lectures d'état passent par
 un instantané, donc consulter une séance pendant son calcul ne peut pas la faire échouer.
@@ -164,7 +228,11 @@ un instantané, donc consulter une séance pendant son calcul ne peut pas la fai
 | `SPOVIO_HAUTEUR_MAX` | `1080` | Hauteur maximale des images analysées (une 4K est réduite) |
 | `SPOVIO_VIDEO_ETAPES` | `1` | `0` n'écrit pas la seconde vidéo avec les arrêts de 3 s |
 | `SPOVIO_DATA` | `backend/data` | Dossier des séances (tests, disque externe) |
-| `SPOVIO_ORIGINES` | `http://localhost:5173,http://127.0.0.1:5173` | Origines autorisées à appeler l'API (CORS) |
+| `SPOVIO_DB` | `<backend>/data/spovio.db` | Fichier SQLite (comptes, abonnements, audit) |
+| `SPOVIO_ENV` | `development` | `production` désactive les comptes démo et exige un secret |
+| `SPOVIO_SECRET_KEY` | secret aléatoire en dev | **Obligatoire en production** : signe les sessions et tokens |
+| `SPOVIO_ADMIN_EMAIL` / `SPOVIO_ADMIN_PASSWORD` | `admin@spovio.local` / `admin123` | Compte super-admin initial (dev uniquement) |
+| `SPOVIO_ORIGINES` | `localhost/127.0.0.1:5173` et `:5174` | Origines autorisées à appeler l'API (CORS) |
 | `SPOVIO_MAX_UPLOAD_MO` | `2048` | Taille maximale d'un envoi (Mo) |
 | `SPOVIO_MAX_FICHIERS` | `4` | Nombre maximal de vidéos par séance |
 | `SPOVIO_DUREE_MAX_S` | `1800` | Durée maximale d'une vidéo (s) |
@@ -203,6 +271,12 @@ bras peu fiables — l'application les signale alors comme « à écarter ».
   pas à produire une mesure absolue.
 - Vitesse de balle, vitesse de raquette et rotations ne sont pas mesurables avec une seule
   caméra : le bilan les marque « non évaluable ».
+- **Validation analyse** : 30–50 vraies vidéos annotées par un coach restent nécessaires
+  avant de revendiquer une précision (`PLANS/07-qualite-analyse.md`).
+- **SaaS** : le socle sécurité/comptes/quotas est en place, mais le paiement réel
+  (Stripe, Konnect/Flouci), la facturation PDF, la file de jobs (Redis/RQ), PostgreSQL,
+  l'e-mail SMTP, la 2FA/OAuth, le monitoring et le CI/CD de déploiement ne sont pas encore
+  implémentés — voir les cases `[ ]` et `[!]` de `PLANS/`.
 
 ---
 

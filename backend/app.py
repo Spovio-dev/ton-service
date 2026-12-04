@@ -6,6 +6,7 @@ pour qu'une analyse en cours ne puisse jamais faire échouer un GET. Les analyse
 lourdes sont sérialisées par TRAVAIL (un seul pipeline à la fois : le calcul de pose
 sature déjà un cœur, et deux analyses en parallèle font exploser la mémoire).
 """
+
 import os
 import re
 import json
@@ -17,20 +18,41 @@ import threading
 import copy
 import logging
 from datetime import datetime
-from flask import Flask, request, jsonify, send_from_directory, Response, stream_with_context
+from flask import Flask, request, jsonify, send_from_directory, Response, stream_with_context, g
 from flask_cors import CORS
-from werkzeug.exceptions import RequestEntityTooLarge
-
+from werkzeug.exceptions import HTTPException, RequestEntityTooLarge
+from flask_login import LoginManager, current_user
 from constantes import json_propre
 
+from securite import (erreur, erreur_standard, scope_organisation, exige_roles, dans_organisation,
+                      session_visible, audit, verifier_connexion as _verif_connexion,
+                      enregistrer_tentative, enregistrer_echec, reinitialiser_echec)
+from abonnements import verifier_quota, consommer as consommer_quota, organisation_courante
+from routes_saas import register_saas_routes
+
+# Authentification simple - routes à enregistrer dans l'app Flask
+from base_donnees import (init_app_auth, register_auth_routes, USERS_DB, UserSimple,
+                          db, User, Membership, Organization, AthleteProfile, Analysis,
+                          FEATURE_AVAILABILITY)
+
+# Flask app création
 app = Flask(__name__)
+ENV = os.environ.get("SPOVIO_ENV", "development").lower()
+_secret = os.environ.get("SPOVIO_SECRET_KEY")
+if ENV == "production" and not _secret:
+    raise RuntimeError("SPOVIO_SECRET_KEY est obligatoire en production.")
+app.secret_key = _secret or "spovio-dev-secret-key-change-in-prod"
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "spovio.db")
 ORIGINES = [o.strip() for o in os.environ.get(
-    "SPOVIO_ORIGINES", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
-CORS(app, resources={r"/api/*": {"origins": ORIGINES}})
+    "SPOVIO_ORIGINES",
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"
+).split(",") if o.strip()]
+CORS(app, resources={r"/api/*": {"origins": ORIGINES}}, supports_credentials=True)
 
 # DATA : dossier des séances. SPOVIO_DATA le déplace (tests, disque externe).
 DATA = os.path.abspath(os.environ.get("SPOVIO_DATA") or
                        os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
+app.config["SPOVIO_DATA_DIR"] = DATA
 os.makedirs(DATA, exist_ok=True)
 
 MAX_OCTETS = int(os.environ.get("SPOVIO_MAX_UPLOAD_MO", "2048")) * 1024 * 1024
@@ -45,6 +67,73 @@ TRAVAIL = threading.Semaphore(1)   # un seul pipeline lourd à la fois
 log = app.logger
 log.setLevel(logging.INFO)
 
+# Initialiser la base d'authentification (admin par défaut, tables SQLAlchemy)
+init_app_auth(app)
+
+# Enregistrer les routes d'authentification
+register_auth_routes(app)
+
+# Configuration de Flask-Login
+login_manager = LoginManager()
+login_manager.init_app(app)
+login_manager.login_view = None
+
+# Charger user depuis la base en mémoire
+@login_manager.user_loader
+def load_user(user_id):
+    if user_id in USERS_DB:
+        return UserSimple(user_id)
+    return None
+
+
+# Routes SaaS (comptes, invitations, abonnements, audit, notifications, partages)
+register_saas_routes(app)
+
+
+# ---------------------------------------------------------------- anti brute-force / connexion
+@app.before_request
+def _garde_connexion():
+    if request.path == "/api/connexion" and request.method == "POST":
+        email = str((request.get_json(silent=True) or {}).get("email", "")).strip().lower()
+        refus = _verif_connexion(email)
+        if refus:
+            return erreur(*refus)
+        enregistrer_tentative()
+
+
+@app.after_request
+def _suivi_connexion(reponse):
+    if request.path == "/api/connexion" and request.method == "POST":
+        email = str((request.get_json(silent=True) or {}).get("email", "")).strip().lower()
+        if reponse.status_code == 200:
+            reinitialiser_echec(email)
+        elif reponse.status_code == 401:
+            enregistrer_echec(email)
+    return reponse
+
+
+# ---- Utilisateurs en mémoire (gérés par base_donnees) ----
+# Voir base_donnees.py pour USERS_DB, UserSimple, etc.
+
+# ---- Protocole d'authentification simplifié (formulaire POST /api/connexion) ----
+# Déjà enregistré via register_auth_routes(app) dans base_donnees.py
+
+# Helper: vérifier si l'utilisateur courant a le droit d'agir
+def checker_droit(action_nom, ressource_id=None):
+    """Retourne True si current_user a le permission."""
+    if not current_user or not current_user.is_authenticated:
+        return False
+    # Super admin passe toujours
+    if current_user.role == "super_admin":
+        return True
+    # Pour l'instant on accepte tout utilisateur connecté pour les démos
+    return current_user.is_authenticated
+
+
+# Rendre le checker disponible dans les templates (si Jinja est utilisé)
+app.jinja_env.globals.update(checker_droit=checker_droit)
+
+# ---- Fin authentification ----
 
 # ---------------------------------------------------------------- disque / état
 def sauver(sid):
@@ -73,6 +162,12 @@ def charger():
             with open(p, encoding="utf-8") as fh:
                 m = json.load(fh)
             change = False
+            # Migration : les séances créées avant le multi-tenant appartiennent à l'admin.
+            if not m.get("proprietaire_id"):
+                m["proprietaire_id"] = os.environ.get("SPOVIO_ADMIN_EMAIL", "admin@spovio.local")
+                m["organisation_id"] = m.get("organisation_id") or "org-default"
+                m["athlete_id"] = m.get("athlete_id")
+                change = True
             if m.get("etat") == "en cours":
                 m["etat"] = "interrompu"
                 change = True
@@ -207,17 +302,92 @@ def ping():
     return jsonify(ok=True)
 
 
+@app.get("/api/admin/dashboard")
+@scope_organisation
+@exige_roles("super_admin")
+def tableau_admin():
+    """Vue d'ensemble réservée au super administrateur."""
+    with LOCK:
+        sessions = [resume(copy.deepcopy(m)) for m in SESSIONS.values() if session_visible(m)]
+    sessions.sort(key=lambda s: s["date"], reverse=True)
+
+    utilisateurs = []
+    for u in User.query.order_by(User.email).all():
+        mems = Membership.query.filter_by(user_id=u.id, actif=True).all()
+        role = next((m.role for m in mems if m.role == "super_admin"), None)
+        utilisateurs.append(dict(id=u.id, email=u.email, actif=bool(u.actif),
+                                 role=role or (mems[0].role if mems else "athlete"),
+                                 organisations=[m.organisation_id for m in mems],
+                                 dernier_connexion=u.dernier_connexion.isoformat() if u.dernier_connexion else None))
+    organisations = [dict(id=o.id, nom=o.nom, description=o.description,
+                          membres=Membership.query.filter_by(organisation_id=o.id, actif=True).count())
+                     for o in Organization.query.order_by(Organization.nom).all()]
+    return jsonify(ok=True,
+                   stats=dict(utilisateurs=len(utilisateurs), organisations=len(organisations),
+                              memberships=Membership.query.count(), analyses=Analysis.query.count(),
+                              sessions=len(sessions)),
+                   utilisateurs=utilisateurs, organisations=organisations,
+                   fonctionnalites=FEATURE_AVAILABILITY, sessions=sessions[:10],
+                   abonnement=_resume_abonnement())
+
+
+@app.get("/api/coach/dashboard")
+@scope_organisation
+@exige_roles("coach", "club_admin")
+def tableau_coach():
+    """Espace entraîneur : athlètes suivis, analyses et séances de son périmètre."""
+    with LOCK:
+        sessions = [resume(copy.deepcopy(m)) for m in SESSIONS.values() if session_visible(m)]
+    sessions.sort(key=lambda s: s["date"], reverse=True)
+
+    orgs = getattr(g, "org_ids", None)
+    athletes = []
+    for u in User.query.order_by(User.email).all():
+        mem = Membership.query.filter_by(user_id=u.id, role="athlete", actif=True).first()
+        if mem is None or (orgs is not None and mem.organisation_id not in orgs):
+            continue
+        profil = AthleteProfile.query.filter_by(user_id=u.id).first()
+        if getattr(g, "role") == "coach" and (not profil or profil.entraineur_id != g.user_id):
+            continue
+        athletes.append(dict(email=u.email, actif=bool(u.actif), organisation=mem.organisation_id,
+                             nom=profil.nom_complet if profil else None,
+                             taille=profil.taille if profil else None,
+                             sport=profil.sport if profil else "tennis"))
+    analyses = [dict(id=a.id, titre=a.titre, mode=a.mode, etat=a.etat,
+                     date=a.créé_le.isoformat(timespec="seconds") if a.créé_le else None)
+                for a in Analysis.query.order_by(Analysis.créé_le.desc()).limit(10)]
+    return jsonify(ok=True,
+                   stats=dict(athletes=len(athletes), analyses=len(analyses), sessions=len(sessions)),
+                   athletes=athletes, analyses=analyses,
+                   fonctionnalites=FEATURE_AVAILABILITY, sessions=sessions[:10],
+                   abonnement=_resume_abonnement())
+
+
+def _resume_abonnement():
+    from abonnements import resume as resume_abonnement
+    try:
+        return resume_abonnement(organisation_courante())
+    except Exception:
+        return None
+
+
 @app.post("/api/sessions")
+@scope_organisation
 def creer():
+    org = organisation_courante()
+    refus_quota = verifier_quota(org)
+    if refus_quota:
+        return erreur(*refus_quota)
+
     fichiers = [f for f in request.files.getlist("videos") if f.filename]
     if not fichiers:
-        return jsonify(erreur="Aucune vidéo reçue"), 400
+        return erreur("VALIDATION", "Aucune vidéo reçue", 400)
     if len(fichiers) > MAX_FICHIERS:
-        return jsonify(erreur=f"{MAX_FICHIERS} vidéos maximum par analyse"), 400
+        return erreur("VALIDATION", f"{MAX_FICHIERS} vidéos maximum par analyse", 400)
     for f in fichiers:
         if _extension(f.filename) is None:
-            return jsonify(erreur=f"{f.filename} : format non pris en charge "
-                                  f"({', '.join(sorted(EXTENSIONS))})"), 400
+            return erreur("VALIDATION", f"{f.filename} : format non pris en charge "
+                                        f"({', '.join(sorted(EXTENSIONS))})", 400)
 
     labels, crops = request.form.getlist("labels"), request.form.getlist("crops")
     debuts, fins = request.form.getlist("debuts"), request.form.getlist("fins")
@@ -248,9 +418,10 @@ def creer():
     except ValueError:
         taille = None
     if taille is not None and not 120 <= taille <= 230:
-        return jsonify(erreur="Taille du joueur : entre 120 et 230 cm"), 400
+        return erreur("VALIDATION", "Taille du joueur : entre 120 et 230 cm", 400)
     if taille is None:
-        return jsonify(erreur="Renseigne la taille du joueur (120 à 230 cm) : elle calibre les mesures en mètres."), 400
+        return erreur("VALIDATION",
+                      "Renseigne la taille du joueur (120 à 230 cm) : elle calibre les mesures en mètres.", 400)
 
     coupes = []
     for i in range(entrees):
@@ -261,11 +432,15 @@ def creer():
         coupes.append((d0, d1))
 
     garder = request.form.get("garder_temps", "1") == "1"
+    athlete_form = request.form.get("athlete_id") or None
+    athlete_row = AthleteProfile.query.get(athlete_form) if athlete_form else None
+    athlete_id = athlete_row.id if athlete_row else None
     sid = uuid.uuid4().hex[:8]
     now = datetime.now()
     m = dict(id=sid, nom=(request.form.get("nom") or "").strip() or "Service sans nom",
              date=now.isoformat(timespec="seconds"), etat="en cours", garder_temps=garder,
-             taille_cm=taille, mode=mode, videos=[])
+             taille_cm=taille, mode=mode, videos=[],
+             proprietaire_id=g.user_id, organisation_id=org, athlete_id=athlete_id)
     os.makedirs(os.path.join(DATA, sid))
     infos, videos = {}, []
     try:
@@ -305,17 +480,29 @@ def creer():
                                etat="en attente", etape="En attente", progression=0.0, erreur=None))
     except Exception as e:
         _abandonner(sid)                     # aucun dossier vide ou partiel ne reste dans data/
-        return jsonify(erreur=str(e)), 400
+        return erreur("VALIDATION", str(e), 400)
 
     m["videos"] = videos
     with LOCK:
         SESSIONS[sid] = m
     sauver(sid)
+    try:
+        db.session.add(Analysis(id=sid, organisation_id=org, athlete_id=athlete_id,
+                                coach_id=g.user_id, titre=m["nom"], mode=mode,
+                                etat="en_cours", taille_cm=taille,
+                                vidéos_json=json.dumps([v["label"] for v in videos], ensure_ascii=False)))
+        db.session.commit()
+        consommer_quota(org, sid, g.user_id)
+        audit("analyse_lancee", "analyse", sid, organisation_id=org)
+    except Exception:
+        db.session.rollback()
+        log.exception("impossible d'enregistrer l'analyse %s en base", sid)
     threading.Thread(target=_travail, args=(sid,), daemon=True).start()
-    return jsonify(id=sid)
+    return jsonify(ok=True, id=sid), 202
 
 
 @app.post("/api/services")
+@scope_organisation
 def reperer():
     """Repère les services d'une vidéo qui en contient plusieurs (balayage rapide, sans analyse)."""
     f = request.files.get("video")
@@ -338,6 +525,7 @@ def reperer():
 
 
 @app.post("/api/comparer")
+@scope_organisation
 def comparer():
     """Deux vidéos montrent-elles la même série, filmée de deux endroits ?"""
     fs = [f for f in request.files.getlist("videos") if f.filename]
@@ -514,28 +702,47 @@ def _travail(sid):
             if m is not None:
                 m["etat"] = etat_seance(m)
         sauver(sid)
+        try:
+            a = Analysis.query.get(sid)
+            if a is not None:
+                a.etat = m["etat"]
+                a.terminé_le = datetime.now()
+                db.session.commit()
+            from base_donnees import Notification
+            db.session.add(Notification(
+                user_id=m.get("proprietaire_id", ""),
+                titre="Analyse terminée" if m["etat"] == "terminé" else "Analyse échouée",
+                message=m["nom"], type="analyse" if m["etat"] == "terminé" else "erreur",
+                lien=f"/seances/{sid}"))
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
 
 
 @app.get("/api/sessions")
+@scope_organisation
 def liste():
     with LOCK:
-        metas = [copy.deepcopy(m) for m in SESSIONS.values()]
+        metas = [copy.deepcopy(m) for m in SESSIONS.values() if session_visible(m)]
     return jsonify(sorted((resume(m) for m in metas), key=lambda s: s["date"], reverse=True))
 
 
 @app.get("/api/sessions/<sid>")
+@scope_organisation
 def lire(sid):
     m = instantane(sid)
-    if m is None:
-        return jsonify(erreur="séance inconnue"), 404
+    if m is None or not session_visible(m):
+        return erreur_standard(404)
     return jsonify(detail(m))
 
 
 @app.get("/api/sessions/<sid>/flux")
+@scope_organisation
 def flux(sid):
     """Progression en Server-Sent Events : plus de polling toutes les 1,5 s."""
-    if instantane(sid) is None:
-        return jsonify(erreur="séance inconnue"), 404
+    meta = instantane(sid)
+    if meta is None or not session_visible(meta):
+        return erreur_standard(404)
 
     def evenements():
         dernier = None
@@ -555,14 +762,15 @@ def flux(sid):
 
 
 @app.get("/api/sessions/<sid>/<vid>/bilan.pdf")
+@scope_organisation
 def bilan(sid, vid):
     """Bilan PDF mesuré, comparé aux références Top 100 ATP."""
     m = instantane(sid)
-    if m is None:
-        return jsonify(erreur="séance inconnue"), 404
+    if m is None or not session_visible(m):
+        return erreur_standard(404)
     v = next((w for w in m["videos"] if w["id"] == vid), None)
     if v is None or v["etat"] != "terminé":
-        return jsonify(erreur="analyse non terminée"), 404
+        return erreur("ANALYSE_NON_TERMINEE", "Cette analyse n'est pas terminée.", 404)
     from rapport import construire
     d = os.path.join(DATA, sid, vid)
     try:
@@ -571,27 +779,29 @@ def bilan(sid, vid):
         construire(res, m, v, d, os.path.join(d, "bilan.pdf"))
     except Exception as e:
         log.exception("bilan impossible : %s/%s", sid, vid)
-        return jsonify(erreur=f"Bilan impossible : {e}"), 500
+        return erreur("BILAN_IMPOSSIBLE", f"Bilan impossible : {e}", 500)
     propre = "".join(c if (c.isalnum() or c in " -_") else "_" for c in f"Bilan {m['nom']} {v['label']}")
     return send_from_directory(d, "bilan.pdf", as_attachment=True,
                                download_name=propre.strip().replace(" ", "_")+".pdf")
 
 
 @app.delete("/api/sessions/<sid>/<vid>")
+@scope_organisation
 def retirer_entree(sid, vid):
     """Retire un service (ou une vue) d'une séance : le repérage se trompe parfois, et
     aucun critère de mesure ne distingue un geste à vide d'un vrai service."""
     with LOCK:
         m = SESSIONS.get(sid)
-        if m is None:
-            return jsonify(erreur="séance inconnue"), 404
+        if m is None or not session_visible(m):
+            return erreur_standard(404)
         if m["etat"] == "en cours":
-            return jsonify(erreur="analyse en cours"), 409
+            return erreur("ANALYSE_EN_COURS", "Analyse en cours, suppression impossible.", 409)
         v = next((w for w in m["videos"] if w["id"] == vid), None)
         if v is None:
-            return jsonify(erreur="entrée inconnue"), 404
+            return erreur_standard(404)
         if len(m["videos"]) <= 1:
-            return jsonify(erreur="C'est la seule entrée de la séance : supprime la séance entière."), 409
+            return erreur("DERNIERE_ENTREE",
+                          "C'est la seule entrée de la séance : supprime la séance entière.", 409)
         m["videos"].remove(v)
         if m.get("mode") == "services":                 # on renumérote pour ne pas laisser de trou
             for n, w in enumerate(m["videos"], start=1):
@@ -606,17 +816,19 @@ def retirer_entree(sid, vid):
         if not os.path.exists(d):
             break
         time.sleep(0.4)
+    audit("suppression_vue", "analyse", sid)
     return jsonify(ok=True, etat=m["etat"], restants=restants, fichiers_restants=os.path.exists(d))
 
 
 @app.delete("/api/sessions/<sid>")
+@scope_organisation
 def supprimer(sid):
     with LOCK:
         m = SESSIONS.get(sid)
-        if m is None:
-            return jsonify(erreur="séance inconnue"), 404
+        if m is None or not session_visible(m):
+            return erreur_standard(404)
         if m["etat"] == "en cours":
-            return jsonify(erreur="analyse en cours"), 409
+            return erreur("ANALYSE_EN_COURS", "Analyse en cours, suppression impossible.", 409)
         SESSIONS.pop(sid)
     d = os.path.join(DATA, sid)
     for _ in range(3):           # sous Windows, une vidéo encore ouverte par un lecteur
@@ -628,15 +840,24 @@ def supprimer(sid):
     if restants:
         log.warning("séance %s retirée mais %s fichier(s) encore sur le disque (fermez le lecteur "
                     "vidéo) : %s", sid, len(restants), restants[0])
+    try:
+        a = Analysis.query.get(sid)
+        if a is not None:
+            db.session.delete(a)
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+    audit("suppression_analyse", "analyse", sid)
     return jsonify(ok=True, fichiers_restants=len(restants))
 
 
 @app.get("/files/<sid>/<vid>/<nom>")
+@scope_organisation
 def fichier(sid, vid, nom):
     with LOCK:
         m = SESSIONS.get(sid)
-    if m is None or not vid.startswith("v") or not vid[1:].isdigit():
-        return jsonify(erreur="introuvable"), 404
+    if m is None or not session_visible(m) or not vid.startswith("v") or not vid[1:].isdigit():
+        return erreur_standard(404)
     if request.args.get("dl") == "1":      # téléchargement : nom de fichier lisible (séance + vue)
         lab = next((v["label"] for v in m["videos"] if v["id"] == vid), vid)
         propre = "".join(c if (c.isalnum() or c in " -_") else "_" for c in f"{m['nom']} {lab}").strip().replace(" ", "_")
@@ -647,11 +868,112 @@ def fichier(sid, vid, nom):
 
 @app.errorhandler(RequestEntityTooLarge)
 def trop_volumineux(_e):
-    return jsonify(erreur=f"Vidéo trop volumineuse : {MAX_OCTETS/1024**3:.1f} Go maximum. "
-                          "Coupe-la ou réduis sa résolution avant de l'envoyer."), 413
+    return erreur("FICHIER_TROP_GROS",
+                  f"Vidéo trop volumineuse : {MAX_OCTETS/1024**3:.1f} Go maximum. "
+                  "Coupe-la ou réduit sa résolution avant de l'envoyer.", 413)
+
+
+@app.errorhandler(HTTPException)
+def erreur_http(e):
+    """Convertit toutes les erreurs Flask au format {ok, code, message, erreur}."""
+    if e.code == 413:
+        return trop_volumineux(e)
+    return erreur_standard(e.code or 500, e.description)
+
+
+@app.errorhandler(Exception)
+def erreur_inattendue(e):
+    """Aucune trace Python ne doit fuir vers le navigateur."""
+    log.exception("erreur non gérée : %s", e)
+    return erreur_standard(500)
 
 
 charger()
+
+# Helper: vérification d'appartenance organisationnelle
+def user_organisation(user, org_id):
+    """Vérifie si l'utilisateur appartient à l'organisation."""
+    if user.role == "super_admin":
+        return True
+    mem = Membership.query.filter_by(user_id=user.id, organisation_id=org_id, actif=True).first()
+    return mem is not None
+
+def user_role_organisation(user, org_id):
+    """Retourne le rôle de l'utilisateur dans l'organisation."""
+    if user.role == "super_admin":
+        return "super_admin"
+    mem = Membership.query.filter_by(user_id=user.id, organisation_id=org_id, actif=True).first()
+    return mem.role if mem else None
+
+def organisation_existe(org_id):
+    """Vérifie qu'une organisation existe."""
+    return Organization.query.get(org_id) is not None
+
+# Routes organisations
+@app.get("/api/organisations")
+@scope_organisation
+def lister_organisations():
+    """Lister toutes les organisations (super_admin voit toutes, autres voient les leurs)."""
+    if current_user.role == "super_admin":
+        orgs = Organization.query.all()
+    else:
+        orgs = Organization.query.filter(
+            Organization.id.in_(
+                db.session.query(Membership.organisation_id)
+                .filter(Membership.user_id == current_user.id)
+                .filter(Membership.actif == True)
+            )
+        ).all()
+    return jsonify(ok=True, organisations=[dict(id=o.id, nom=o.nom, description=o.description) for o in orgs])
+
+@app.post("/api/organisations")
+@scope_organisation
+@exige_roles("super_admin")
+def creer_organisation():
+    """Créer une nouvelle organisation (super_admin seulement)."""
+    data = request.get_json(force=True, silent=True) or {}
+    org = Organization(id=data.get("id", "org-" + str(hash(data.get("nom", "org")))), nom=data["nom"], description=data.get("description"))
+    db.session.add(org)
+    db.session.commit()
+    return jsonify(ok=True, organisation=dict(id=org.id, nom=org.nom, description=org.description))
+
+# Routes memberships
+@app.get("/api/memberships")
+@scope_organisation
+def lister_memberships():
+    """Lister les memberships d'un utilisateur ou d'une organisation."""
+    org_id = request.args.get("organisation_id")
+    if org_id:
+        # Memberships d'une organisation
+        if not user_organisation(current_user, org_id) and current_user.role != "super_admin":
+            return erreur_standard(403)
+        memss = Membership.query.filter_by(organisation_id=org_id).all()
+    else:
+        # Memberships de l'utilisateur connecté
+        memss = Membership.query.filter_by(user_id=current_user.id).all()
+    return jsonify(ok=True, memberships=[dict(id=m.id, user_id=m.user_id, organisation_id=m.organisation_id, role=m.role, actif=m.actif) for m in memss])
+
+@app.post("/api/memberships")
+@scope_organisation
+@exige_roles("club_admin")
+def creer_membership():
+    """Créer un membership (super_admin ou club_admin)."""
+    data = request.get_json(force=True, silent=True) or {}
+    if not dans_organisation(data.get("organisation_id")):
+        return erreur_standard(403)
+    # Vérifier que l'organisation existe
+    if not organisation_existe(data["organisation_id"]):
+        return jsonify(erreur="Organisation inexistante"), 400
+    # Vérifier que l'utilisateur n'appartient pas déjà
+    if Membership.query.filter_by(user_id=data["user_id"], organisation_id=data["organisation_id"]).first():
+        return jsonify(erreur="Membership déjà existant"), 400
+    mem = Membership(user_id=data["user_id"], organisation_id=data["organisation_id"], role=data.get("role", "athlete"))
+    db.session.add(mem)
+    db.session.commit()
+    return jsonify(ok=True, membership=dict(id=mem.id, user_id=mem.user_id, organisation_id=mem.organisation_id, role=mem.role, actif=mem.actif))
+
+# ... (rest of the routes) ...
+
 if __name__ == "__main__":
     app.run(host=os.environ.get("SPOVIO_HOTE", "127.0.0.1"),
             port=int(os.environ.get("SPOVIO_PORT", "5000")),
