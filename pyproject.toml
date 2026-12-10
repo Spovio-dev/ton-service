@@ -1,0 +1,25 @@
+[project]
+name = "spovio"
+version = "1.0.0"
+description = "Analyse vidéo du service de tennis : mesures 2D, étapes, bilan PDF"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+# Depuis la racine : python -m pytest
+testpaths = ["backend/tests"]
+pythonpath = ["backend"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = ["backend/data", "frontend", ".venv", "venv"]
+
+[tool.ruff.lint]
+# E4 = imports en double / mal placés, E9 = erreurs de syntaxe, F = pyflakes.
+# Le style compact du projet (plusieurs instructions par ligne) n'est pas remis en cause.
+select = ["E4", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# les tests ajoutent backend/ au sys.path avant d'importer les modules du projet
+"backend/tests/*" = ["E402"]
