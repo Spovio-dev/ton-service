@@ -1,0 +1,24 @@
+# --- Python / backend ---
+backend/venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# --- Donnees & sorties (regenerees, propres a la machine) ---
+# backend/data/ = seances analysees des utilisateurs
+backend/data/
+*.log
+
+# --- Modeles de pose (telecharges / volumineux, pas dans le depot) ---
+*.task
+*.pt
+
+# --- Frontend (a aussi son propre .gitignore) ---
+frontend/node_modules/
+frontend/dist/
+
+# --- Editeurs / OS / outils ---
+.claude/
+.DS_Store
+.vscode/
+.idea/

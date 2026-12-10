@@ -1,0 +1,17 @@
+# Dépendances du backend Spovio (Python 3.11+)
+# Installation :  python -m venv venv
+#                 venv\Scripts\pip install -r requirements.txt   (Windows)
+#                 venv/bin/pip install -r requirements.txt       (macOS / Linux)
+# Lancement    :  python app.py        (serveur sur http://localhost:5000)
+
+Flask==3.1.3            # serveur web / API
+flask-cors==6.0.5       # autorise le frontend (port 5173) à appeler l'API
+
+numpy==2.5.4            # calcul des trajectoires et des angles
+scipy==1.18.1           # filtrage (butter/filtfilt) et détection des pics
+opencv-python==5.0.0.93 # lecture vidéo, masques de mouvement, recadrage
+mediapipe==1.2.2        # estimation de la pose (BlazePose) — modèle téléchargé au 1er lancement
+pillow==13.0.0          # texte sur les images annotées
+matplotlib==3.11.2      # courbes du bilan
+imageio-ffmpeg==0.8.1   # binaire ffmpeg (encodage H.264 des vidéos annotées)
+reportlab==4.0.8        # génération du bilan PDF (rapport.py)

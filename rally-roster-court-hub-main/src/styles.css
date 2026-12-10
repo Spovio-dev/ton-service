@@ -1,0 +1,297 @@
+/*
+ * Tailwind v4 entry. Keep every @import in this top block.
+ * Web fonts are loaded with <link> in src/routes/__root.tsx.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Spovio design system — "court vert" inspired by Dashboard v22.
+ * Deep court green, optic ball yellow, clay orange, chalk white lines.
+ * The 8 serve stage colors (--e1..--e8) are functional: never reorder them.
+ */
+
+@theme inline {
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+
+  --radius-sm: calc(var(--radius) - 8px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 10px);
+  --radius-3xl: calc(var(--radius) + 18px);
+  --radius-4xl: calc(var(--radius) + 26px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+
+  --color-court: var(--court);
+  --color-court-deep: var(--court-deep);
+  --color-court-foreground: var(--court-foreground);
+  --color-court-muted: var(--court-muted);
+  --color-court-line: var(--court-line);
+  --color-ball: var(--ball);
+  --color-ball-foreground: var(--ball-foreground);
+  --color-clay: var(--clay);
+  --color-clay-soft: var(--clay-soft);
+  --color-clay-foreground: var(--clay-foreground);
+  --color-mint: var(--mint);
+  --color-mint-soft: var(--mint-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-surface: var(--surface);
+
+  --color-e1: var(--e1);
+  --color-e2: var(--e2);
+  --color-e3: var(--e3);
+  --color-e4: var(--e4);
+  --color-e5: var(--e5);
+  --color-e6: var(--e6);
+  --color-e7: var(--e7);
+  --color-e8: var(--e8);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --shadow-soft: var(--elev-soft);
+  --shadow-lift: var(--elev-lift);
+  --shadow-glow: var(--elev-glow);
+
+  --animate-rise: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+:root {
+  --radius: 1.25rem;
+
+  /* Surfaces */
+  --background: oklch(0.948 0.026 165);
+  --surface: oklch(0.975 0.012 160);
+  --foreground: oklch(0.22 0.04 168);
+  --card: oklch(0.995 0.004 150);
+  --card-foreground: oklch(0.22 0.04 168);
+  --popover: oklch(0.995 0.004 150);
+  --popover-foreground: oklch(0.22 0.04 168);
+
+  /* Court green */
+  --court: oklch(0.31 0.062 166);
+  --court-deep: oklch(0.235 0.045 168);
+  --court-foreground: oklch(0.97 0.015 150);
+  --court-muted: oklch(0.78 0.04 160);
+  --court-line: oklch(0.97 0.01 150 / 0.14);
+
+  --primary: oklch(0.31 0.062 166);
+  --primary-foreground: oklch(0.97 0.015 150);
+  --secondary: oklch(0.93 0.03 162);
+  --secondary-foreground: oklch(0.26 0.05 168);
+  --muted: oklch(0.945 0.018 160);
+  --muted-foreground: oklch(0.5 0.03 165);
+
+  /* Ball & clay */
+  --ball: oklch(0.91 0.19 118);
+  --ball-foreground: oklch(0.25 0.05 160);
+  --accent: oklch(0.91 0.19 118);
+  --accent-foreground: oklch(0.25 0.05 160);
+  --clay: oklch(0.74 0.14 52);
+  --clay-soft: oklch(0.93 0.05 60);
+  --clay-foreground: oklch(0.24 0.05 40);
+  --mint: oklch(0.74 0.12 168);
+  --mint-soft: oklch(0.92 0.05 168);
+
+  /* States */
+  --success: oklch(0.6 0.14 155);
+  --success-soft: oklch(0.93 0.06 155);
+  --warning: oklch(0.72 0.15 70);
+  --warning-soft: oklch(0.95 0.06 85);
+  --destructive: oklch(0.6 0.2 25);
+  --destructive-foreground: oklch(0.98 0.01 25);
+  --danger-soft: oklch(0.94 0.04 25);
+
+  --border: oklch(0.9 0.02 162);
+  --input: oklch(0.88 0.025 162);
+  --ring: oklch(0.6 0.12 168);
+
+  /* 8 serve stages — EXACT colors from backend/pipeline.py and the annotated video.
+     Never reorder or replace these values: they are functional, not decorative. */
+  --e1: #b4b4b4;
+  --e2: #3ca0ff;
+  --e3: #ffc83c;
+  --e4: #78dc50;
+  --e5: #ff783c;
+  --e6: #dc50c8;
+  --e7: #ffc800;
+  --e8: #ffffff;
+
+  --chart-1: var(--court);
+  --chart-2: var(--mint);
+  --chart-3: var(--ball);
+  --chart-4: var(--clay);
+  --chart-5: var(--e8);
+
+  --sidebar: oklch(0.235 0.045 168);
+  --sidebar-foreground: oklch(0.85 0.03 160);
+  --sidebar-primary: oklch(0.91 0.19 118);
+  --sidebar-primary-foreground: oklch(0.25 0.05 160);
+  --sidebar-accent: oklch(0.31 0.062 166);
+  --sidebar-accent-foreground: oklch(0.97 0.015 150);
+  --sidebar-border: oklch(0.97 0.01 150 / 0.1);
+  --sidebar-ring: oklch(0.74 0.12 168);
+
+  /* Gradients & elevation */
+  --gradient-app:
+    radial-gradient(60rem 40rem at 0% 0%, oklch(0.9 0.06 170 / 0.9), transparent 60%),
+    radial-gradient(50rem 36rem at 100% 10%, oklch(0.95 0.04 70 / 0.9), transparent 60%),
+    radial-gradient(40rem 30rem at 60% 100%, oklch(0.92 0.05 150 / 0.8), transparent 60%),
+    var(--background);
+  --gradient-court: linear-gradient(135deg, var(--court) 0%, var(--court-deep) 100%);
+  --gradient-meter: linear-gradient(180deg, var(--mint) 0%, var(--court) 100%);
+  --gradient-ball: linear-gradient(180deg, var(--ball) 0%, var(--mint) 100%);
+  --gradient-peach: linear-gradient(180deg, var(--clay-soft) 0%, oklch(0.97 0.02 60) 100%);
+  --gradient-scrim: linear-gradient(180deg, transparent 30%, oklch(0.2 0.04 168 / 0.85) 100%);
+
+  --elev-soft: 0 1px 2px oklch(0.3 0.05 168 / 0.06), 0 8px 24px -12px oklch(0.3 0.05 168 / 0.18);
+  --elev-lift: 0 2px 4px oklch(0.3 0.05 168 / 0.08), 0 22px 44px -20px oklch(0.3 0.05 168 / 0.35);
+  --elev-glow: 0 0 0 6px oklch(0.91 0.19 118 / 0.25);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+  }
+
+  body {
+    background: var(--gradient-app);
+    background-attachment: fixed;
+    color: var(--color-foreground);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .tabular,
+  [data-tabular] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Reusable surfaces */
+@utility panel {
+  background-color: var(--card);
+  color: var(--card-foreground);
+  border-radius: calc(var(--radius) + 10px);
+  box-shadow: var(--elev-soft);
+}
+
+@utility panel-court {
+  color: var(--court-foreground);
+  border-radius: calc(var(--radius) + 10px);
+  background-image:
+    linear-gradient(var(--court-line), var(--court-line)),
+    linear-gradient(90deg, var(--court-line), var(--court-line)),
+    var(--gradient-court);
+  background-size:
+    100% 1px,
+    1px 100%,
+    100% 100%;
+  background-position:
+    0 70%,
+    72% 0,
+    0 0;
+  background-repeat: no-repeat;
+  box-shadow: var(--elev-lift);
+}
+
+@utility panel-peach {
+  background: var(--gradient-peach);
+  border-radius: calc(var(--radius) + 6px);
+}
+
+@utility bg-scrim {
+  background: var(--gradient-scrim);
+}
+
+@utility bg-meter {
+  background: var(--gradient-meter);
+}
+
+@utility bg-ball-meter {
+  background: var(--gradient-ball);
+}
+
+@utility font-display {
+  font-family: var(--font-sans);
+  letter-spacing: -0.035em;
+  font-weight: 600;
+}
+
+@utility accent-serif {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
